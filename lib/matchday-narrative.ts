@@ -43,7 +43,7 @@ function tieBreakerMs(createdAt: string | null | undefined): number {
 function editorialSortTier(outcome: string): number {
   const o = outcome.trim().toLowerCase()
   if (o === "mirror_genius") return 1
-  if (o === "win" || o === "coaching_winning") return 2
+  if (o === "win" || o === "coaching_winning" || o === "coaching_winning_despite_scorer_out") return 2
   if (o === "mirror_draw") return 3
   return 4
 }

@@ -46,6 +46,8 @@ function verdictFromHighlightEntry(narrative: string, bonusTypeLabel: string): V
   const t = narrative.toLowerCase()
   const label = bonusTypeLabel.toUpperCase()
 
+  if (label === "COACHING" && t.includes("#bonneetoile")) return "chanceux"
+
   if (label === "MIROIR" || t.includes("miroir")) {
     if (t.includes("po po po") || t.includes("coup de maître") || t.includes("quel génie")) return "genie"
     if (t.includes("sauve un point in extremis") || t.includes("sauve un point")) return "chanceux"

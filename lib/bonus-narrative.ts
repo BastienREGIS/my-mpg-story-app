@@ -121,6 +121,9 @@ export function getBonusNarrative(
     if (o === "coaching_winning") {
       raw =
         "Coaching gagnant !\n[coachName] fait entrer un joueur et le remplaçant claque un but.\nLe banc avait la solution. Quel flair !"
+    } else if (o === "coaching_winning_despite_scorer_out") {
+      raw =
+        "Coaching gagnant malgré tout !\n[coachName] sort un joueur qui avait marqué, mais son équipe gagne quand même.\nUn but sacrifié, une victoire sauvée par sa bonne étoile.\n#ErreurDebutant #BonneEtoile"
     } else if (o === "coaching_losing") {
       raw =
         "Coaching perdant !\n[coachName] sort un joueur qui avait marqué.\nLe but reste sur le banc, les regrets sur le terrain. Looser !"

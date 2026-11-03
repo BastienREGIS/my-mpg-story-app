@@ -305,6 +305,7 @@ function BonusOutcomeBlock({
           >
             <option value="">— Choisir —</option>
             <option value="coaching_winning">Coaching gagnant : le joueur entré a marqué</option>
+            <option value="coaching_winning_despite_scorer_out">Coaching gagnant malgré le joueur sorti qui avait marqué</option>
             <option value="coaching_losing">Coaching perdant : le joueur sorti avait marqué</option>
           </select>
         </div>

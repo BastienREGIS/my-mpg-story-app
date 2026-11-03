@@ -110,7 +110,7 @@ const VALISE_OUTCOMES = new Set(["valise_decisive", "valise_loss", "valise_win_a
 function isValidBonusOutcome(bonusType: string, outcome: string): boolean {
   const t = bonusType.toLowerCase()
   const o = outcome.toLowerCase()
-  if (t === "coaching") return new Set(["coaching_winning", "coaching_losing"]).has(o)
+  if (t === "coaching") return new Set(["coaching_winning", "coaching_winning_despite_scorer_out", "coaching_losing"]).has(o)
   if (t === "miroir") return MIROIR_OUTCOMES.has(o)
   if (t === "valise_nanard") return VALISE_OUTCOMES.has(o)
   return STANDARD_BONUS_OUTCOMES.has(o)
