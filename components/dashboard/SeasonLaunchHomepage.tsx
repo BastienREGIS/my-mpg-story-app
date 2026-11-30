@@ -1,6 +1,8 @@
 "use client"
 
 import { Swords } from "lucide-react"
+import { DashboardStoryHero } from "@/components/dashboard/DashboardStoryHero"
+import type { FeaturedGazette } from "@/lib/editorial-homepage"
 import Link from "next/link"
 import type { ReactNode } from "react"
 import type { DashboardData, ManagerWithTeam, MatchResult } from "@/lib/types"
@@ -9,6 +11,7 @@ import { cn } from "@/lib/utils"
 
 type Props = {
   data: DashboardData
+  featuredGazette?: FeaturedGazette | null
 }
 
 function teamLabel(managers: ManagerWithTeam[], teamId: string): string {
@@ -59,7 +62,7 @@ function Eyebrow({ children, className }: { children: ReactNode; className?: str
   )
 }
 
-export function SeasonLaunchHomepage({ data }: Props) {
+export function SeasonLaunchHomepage({ data, featuredGazette }: Props) {
   const { league, season, managers, matchResults } = data
   if (!league || !season) return null
 
@@ -67,9 +70,21 @@ export function SeasonLaunchHomepage({ data }: Props) {
   const fixtures = scheduledJ1Fixtures(matchResults)
   const participants = currentParticipants(managers)
   const { j1Launch, mercatoArticle, championInterview, stories: secondaryStories } = editorial
+  const showMercatoArticle = mercatoArticle.href !== featuredGazette?.href
 
   return (
     <div className="space-y-9 pb-8 sm:space-y-12">
+      {featuredGazette ? (
+        <DashboardStoryHero
+          leagueName={league.name}
+          seasonName={season.name}
+          headlineSegments={[{ text: featuredGazette.title }]}
+          dek={featuredGazette.excerpt}
+          contextLabel={featuredGazette.contextLabel}
+          articleHref={featuredGazette.href}
+          imageSrc={featuredGazette.image}
+        />
+      ) : (
       <section
         className="relative overflow-hidden border-y border-primary/30 bg-zinc-950 px-4 py-7 text-zinc-50 shadow-xl shadow-black/20 sm:px-8 sm:py-10"
         aria-label="Une de lancement de saison"
@@ -106,11 +121,12 @@ export function SeasonLaunchHomepage({ data }: Props) {
           </div>
         </div>
       </section>
+      )}
 
       <section className="space-y-5" aria-labelledby="stories-heading">
         <SectionHeading id="stories-heading">À LA UNE</SectionHeading>
-        <div className="grid gap-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(260px,0.75fr)]">
-          <article className="min-w-0 border-l-4 border-primary py-1 pl-4 sm:pl-6">
+        <div className={cn("grid gap-5", showMercatoArticle && "lg:grid-cols-[minmax(0,1.5fr)_minmax(260px,0.75fr)]")}>
+          {showMercatoArticle ? <article className="min-w-0 border-l-4 border-primary py-1 pl-4 sm:pl-6">
             <Eyebrow>{mercatoArticle.category}</Eyebrow>
             <h3 className="mt-3 max-w-3xl text-balance font-display text-4xl font-black leading-[1.02] text-foreground sm:text-5xl lg:text-6xl">
               {mercatoArticle.title}
@@ -119,7 +135,7 @@ export function SeasonLaunchHomepage({ data }: Props) {
               {mercatoArticle.excerpt}
             </p>
             <ArticleCTA href={mercatoArticle.href} label={mercatoArticle.ctaLabel} />
-          </article>
+          </article> : null}
 
           {secondaryStories.length > 0 ? (
             <div className="divide-y divide-border/70">
@@ -138,7 +154,7 @@ export function SeasonLaunchHomepage({ data }: Props) {
         </div>
       </section>
 
-      {championInterview ? (
+      {championInterview && championInterview.href !== featuredGazette?.href ? (
         <section aria-labelledby="champion-interview-heading">
           <article className="border-l-4 border-primary py-1 pl-4 sm:pl-6">
             <Eyebrow>{championInterview.category}</Eyebrow>

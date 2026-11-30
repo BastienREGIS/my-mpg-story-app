@@ -1,86 +1,108 @@
-import type {
-  BonusHighlightBlock,
-  ManagerWithTeam,
-  MatchdayScoresRow,
-  StandingsHistoryWithManager,
-} from "@/lib/types"
-import type { DangerZoneBlock, PromotionZoneBlock } from "@/lib/matchday-narrative"
+import Image from "next/image"
+import Link from "next/link"
+import { ArrowRight } from "lucide-react"
 import type { StoryTextSegment } from "@/lib/dashboard-story-copy"
-import { DashboardSynthesisInner } from "@/components/dashboard/DashboardStorySynthesis"
-import { MatchdayResultsDialogTrigger } from "@/components/sections/MatchdayNarrative"
 import { cn } from "@/lib/utils"
+import { MatchdayResultsDialogTrigger } from "@/components/sections/MatchdayNarrative"
+import type { ManagerWithTeam, MatchdayScoresRow, StandingsHistoryWithManager } from "@/lib/types"
 
 type Props = {
-  /** Numéro affiché dans le petit badge au-dessus du titre (ex. J5). */
-  matchdayNumber: number
   leagueName: string
   seasonName: string
   headlineSegments: StoryTextSegment[]
   dek: string
-  synthesisParagraphs: [StoryTextSegment[], StoryTextSegment[]]
-  bonusHighlight: BonusHighlightBlock | null
-  dangerZone?: DangerZoneBlock
-  promotionZone?: PromotionZoneBlock
-  matchesForMatchday?: MatchdayScoresRow[]
+  contextLabel: string
+  articleHref?: string | null
+  matchdayNumber?: number
+  matches?: MatchdayScoresRow[]
   managers?: ManagerWithTeam[]
   standingsAfterMatchday?: StandingsHistoryWithManager[]
+  imageSrc?: string | null
 }
 
 export function DashboardStoryHero({
-  matchdayNumber,
   leagueName,
   seasonName,
   headlineSegments,
   dek,
-  synthesisParagraphs,
-  bonusHighlight,
-  dangerZone,
-  promotionZone,
-  matchesForMatchday,
+  contextLabel,
+  articleHref,
+  matchdayNumber,
+  matches,
   managers,
   standingsAfterMatchday,
+  imageSrc,
 }: Props) {
   return (
     <section
-      className="relative mb-4 overflow-hidden rounded-2xl border border-primary/25 bg-zinc-950 px-4 pb-10 pt-8 text-zinc-50 shadow-xl shadow-black/20 sm:px-8 sm:pb-12 sm:pt-10"
+      className="relative isolate mb-4 flex min-w-0 flex-col overflow-hidden rounded-2xl border border-primary/25 bg-zinc-950 text-zinc-50 shadow-xl shadow-black/20 md:min-h-[490px] md:items-end lg:min-h-[520px]"
       aria-label="À la une"
     >
-      <div className="pointer-events-none absolute -right-16 -top-24 h-56 w-56 rounded-full bg-primary/20 blur-3xl" />
-      <div className="pointer-events-none absolute -bottom-20 -left-10 h-48 w-48 rounded-full bg-primary/10 blur-3xl" />
+      {imageSrc ? (
+        <div className="relative aspect-video w-full shrink-0 md:absolute md:inset-0 md:aspect-auto">
+          <Image
+            src={imageSrc}
+            alt=""
+            fill
+            priority
+            sizes="(min-width: 1024px) 1100px, 100vw"
+            className="object-cover object-[60%_center] md:object-[68%_center]"
+          />
+          <div
+            aria-hidden
+            className="pointer-events-none absolute inset-0 bg-[linear-gradient(0deg,rgba(9,9,11,0.35),transparent_20%)] md:bg-[linear-gradient(90deg,rgba(9,9,11,0.99)_0%,rgba(9,9,11,0.93)_30%,rgba(9,9,11,0.56)_62%,rgba(9,9,11,0.12)_100%)]"
+          />
+          <div
+            aria-hidden
+            className="pointer-events-none absolute inset-0 hidden bg-[linear-gradient(0deg,rgba(9,9,11,0.58),transparent_44%)] md:block"
+          />
+        </div>
+      ) : (
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-0 z-0 bg-[radial-gradient(ellipse_at_85%_20%,rgba(61,220,132,0.16),transparent_42%),linear-gradient(125deg,#09090b,#18181b)]"
+        />
+      )}
 
-      <div className="relative space-y-5 sm:space-y-6">
-        <div className="space-y-3 sm:space-y-4">
-          <span className="inline-flex rounded-md border border-zinc-700 bg-zinc-900/90 px-2 py-0.5 font-display text-[11px] tabular-nums tracking-wide text-zinc-200 sm:text-xs">
-            <span className="sm:hidden">J{matchdayNumber}</span>
-            <span className="hidden sm:inline">Journée {matchdayNumber}</span>
-          </span>
-
-          <h1 className="font-display text-balance text-3xl leading-[1.12] tracking-tight sm:text-4xl lg:text-[2.75rem] lg:leading-[1.1]">
-            {headlineSegments.map((seg, i) => (
-              <span key={i} className={cn(seg.emphasize && "text-primary")}>
-                {seg.text}
-              </span>
+      <div className={cn("relative z-10 w-full min-w-0 px-5 py-7 md:px-8 md:py-10 lg:px-10 lg:py-12", imageSrc && "bg-zinc-950 md:bg-transparent")}>
+        <div className="max-w-[43rem] min-w-0">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 md:block">
+            <span className="inline-flex bg-primary px-3 py-1 font-display text-sm font-black uppercase tracking-wide text-primary-foreground md:text-base">
+              À la une
+            </span>
+            <p className="font-mono text-[0.7rem] font-bold uppercase tracking-[0.14em] text-zinc-200 md:mt-4 md:text-xs">
+              {leagueName} <span className="text-primary" aria-hidden>·</span> {contextLabel}
+            </p>
+          </div>
+          <h1 className="mt-5 max-w-[42rem] break-words text-balance font-display text-[clamp(2rem,9vw,2.65rem)] font-black uppercase italic leading-[0.98] tracking-tight text-white [text-shadow:0_2px_18px_rgba(0,0,0,0.5)] md:mt-4 md:text-[clamp(2.3rem,10vw,4.5rem)] md:not-italic md:leading-[0.95]">
+            {headlineSegments.map((segment, index) => (
+              <span key={index} className={cn(segment.emphasize && "text-primary")}>{segment.text}</span>
             ))}
           </h1>
-
-          <p className="text-sm font-medium text-zinc-400 sm:text-base">
-            {leagueName}
-            <span className="text-zinc-600"> · </span>
+          <p className="mt-5 max-w-[36rem] text-pretty text-sm font-medium leading-relaxed text-zinc-100 sm:text-base">
+            {dek}
+          </p>
+          <div className="mt-6 flex flex-wrap gap-3">
+            {articleHref ? (
+              <Link
+                href={articleHref}
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-primary px-5 py-2 text-sm font-bold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              >
+                Lire la gazette <ArrowRight className="h-4 w-4" aria-hidden />
+              </Link>
+            ) : null}
+            <MatchdayResultsDialogTrigger
+              matchdayNumber={matchdayNumber ?? 0}
+              matches={matches}
+              managers={managers ?? []}
+              standingsAfterMatchday={standingsAfterMatchday}
+              surface="newspaper"
+            />
+          </div>
+          <p className="mt-6 font-mono text-[0.65rem] font-bold uppercase tracking-[0.15em] text-zinc-300">
             {seasonName}
           </p>
         </div>
-
-        <p className="max-w-2xl text-pretty text-sm leading-relaxed text-white sm:text-base">{dek}</p>
-
-        <MatchdayResultsDialogTrigger
-          matchdayNumber={matchdayNumber}
-          matches={matchesForMatchday ?? []}
-          managers={managers ?? []}
-          standingsAfterMatchday={standingsAfterMatchday ?? []}
-          surface="hero"
-        />
-
-        <DashboardSynthesisInner paragraphs={synthesisParagraphs} bonusHighlight={bonusHighlight} dangerZone={dangerZone} promotionZone={promotionZone} />
       </div>
     </section>
   )

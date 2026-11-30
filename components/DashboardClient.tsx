@@ -6,6 +6,7 @@ import { Header } from "@/components/layout/Header"
 import { SeasonBattle } from "@/components/sections/SeasonBattle"
 import { LeagueStoryKpiGrid } from "@/components/sections/LeagueStoryKpiGrid"
 import { DashboardStoryHero } from "@/components/dashboard/DashboardStoryHero"
+import { DashboardStorySynthesis } from "@/components/dashboard/DashboardStorySynthesis"
 import { DashboardMatchOfWeek } from "@/components/dashboard/DashboardMatchOfWeek"
 import { SeasonLaunchHomepage } from "@/components/dashboard/SeasonLaunchHomepage"
 import Link from "next/link"
@@ -15,6 +16,7 @@ import { AlertCircle, Info, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import type { DashboardData } from "@/lib/types"
+import type { FeaturedGazette } from "@/lib/editorial-homepage"
 import {
   buildEditorialHeadlineSegments,
   buildDashboardSynthesisParagraphs,
@@ -34,9 +36,10 @@ import { matchHasCompleteScore as hasPlayedScore } from "@/lib/season-launch-edi
 interface DashboardClientProps {
   data: DashboardData
   previousArticles?: ReactNode
+  featuredGazette?: FeaturedGazette | null
 }
 
-export function DashboardClient({ data, previousArticles }: DashboardClientProps) {
+export function DashboardClient({ data, previousArticles, featuredGazette }: DashboardClientProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
 
   const {
@@ -63,6 +66,7 @@ export function DashboardClient({ data, previousArticles }: DashboardClientProps
 
   const ready = matchDataStatus === "ready"
   const isPreseason = !matchResults.some(hasPlayedScore)
+  const heroMatchdayNumber = featuredGazette?.matchdayNumber ?? matchdayNumber
 
   const storyKpis = useMemo(
     () => computeLeagueStoryKpis(managers, standingsHistory, validatedMatchRows),
@@ -86,13 +90,13 @@ export function DashboardClient({ data, previousArticles }: DashboardClientProps
 
   const matchesForScoresDialog = useMemo(() => {
     if (!ready || matchResults.length === 0) return []
-    return matchResults.filter((m) => m.matchday_number === matchdayNumber)
-  }, [ready, matchResults, matchdayNumber])
+    return matchResults.filter((m) => m.matchday_number === heroMatchdayNumber)
+  }, [ready, matchResults, heroMatchdayNumber])
 
   const standingsForScoresDialog = useMemo(() => {
     if (!ready || standingsHistory.length === 0) return []
-    return standingsHistory.filter((s) => s.matchday_number === matchdayNumber)
-  }, [ready, standingsHistory, matchdayNumber])
+    return standingsHistory.filter((s) => s.matchday_number === heroMatchdayNumber)
+  }, [ready, standingsHistory, heroMatchdayNumber])
 
   const { heroSegments, heroDek } = useMemo((): { heroSegments: StoryTextSegment[]; heroDek: string } => {
     if (!ready) {
@@ -290,7 +294,7 @@ export function DashboardClient({ data, previousArticles }: DashboardClientProps
             </div>
 
             {isPreseason ? (
-              <SeasonLaunchHomepage data={data} />
+              <SeasonLaunchHomepage data={data} featuredGazette={featuredGazette} />
             ) : (
               <>
                 {/* Bilan fin de saison */}
@@ -302,22 +306,27 @@ export function DashboardClient({ data, previousArticles }: DashboardClientProps
                   />
                 )}
 
-                {/* Hero unique : accroche + intro (dek) + sous-récits synthèse */}
+                {/* Une éditoriale, puis synthèse et modules sportifs existants. */}
                 <DashboardStoryHero
-                  matchdayNumber={matchdayNumber}
                   leagueName={league.name}
                   seasonName={season.name}
-                  headlineSegments={heroSegments}
-                  dek={heroDek}
-                  synthesisParagraphs={synthesisParagraphs}
+                  headlineSegments={featuredGazette ? [{ text: featuredGazette.title }] : heroSegments}
+                  dek={featuredGazette?.excerpt ?? heroDek}
+                  contextLabel={featuredGazette?.contextLabel ?? `Journée ${matchdayNumber}`}
+                  articleHref={featuredGazette?.href}
+                  matchdayNumber={heroMatchdayNumber}
+                  matches={matchesForScoresDialog}
+                  managers={managers}
+                  standingsAfterMatchday={standingsForScoresDialog}
+                  imageSrc={featuredGazette?.image}
+                />
+
+                <DashboardStorySynthesis
+                  paragraphs={synthesisParagraphs}
                   bonusHighlight={bonusHighlight}
                   dangerZone={dangerZone}
                   promotionZone={promotionZone}
-                  matchesForMatchday={matchesForScoresDialog}
-                  managers={managers}
-                  standingsAfterMatchday={standingsForScoresDialog}
                 />
-
                 {/* Contenu sous le hero */}
                 <div className="!mt-0 mb-0 box-content space-y-10 pt-4 sm:space-y-12">
                   {/* Punchline */}

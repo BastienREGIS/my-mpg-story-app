@@ -148,9 +148,9 @@ export function ArticlePage({ article, league, season, allLeagues }: ArticlePage
               <figure className="my-8 overflow-hidden border-y border-primary/30 sm:my-10">
                 <Image
                   src={article.heroImage}
-                  alt="L'entraîneur Seb, champion de Ligue 1"
-                  width={1122}
-                  height={1402}
+                  alt={article.title}
+                  width={article.heroImageDimensions?.width ?? 1122}
+                  height={article.heroImageDimensions?.height ?? 1402}
                   priority
                   sizes="(min-width: 1024px) 960px, 100vw"
                   className="h-auto w-full object-cover sm:max-h-[760px]"

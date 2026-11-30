@@ -3,6 +3,7 @@ import { mercatoLigue2 } from "@/content/articles/mercato-ligue-2"
 import { mercatoLigue1 } from "@/content/articles/mercato-ligue-1"
 import { j1Ligue1 } from "@/content/articles/j1-ligue-1"
 import { j1Ligue2 } from "@/content/articles/j1-ligue-2"
+import { j7Ligue1Gazette } from "@/content/articles/j7-ligue-1"
 
 export type EditorialTextSegment = {
   text: string
@@ -38,11 +39,12 @@ export type EditorialArticle = {
   publishedAt?: string
   author?: string
   heroImage?: string
+  heroImageDimensions?: { width: number; height: number }
   content: EditorialArticleBlock[]
 }
 
 // À date égale, cet ordre départage les publications, de la plus récente à la plus ancienne.
-const articles = [j1Ligue1, j1Ligue2, mercatoLigue1, mercatoLigue2, dansLaTeteDuChampion] satisfies EditorialArticle[]
+const articles = [j1Ligue1, j1Ligue2, mercatoLigue1, mercatoLigue2, dansLaTeteDuChampion, j7Ligue1Gazette] satisfies EditorialArticle[]
 
 export function getArticle(leagueSlug: string, articleSlug: string): EditorialArticle | null {
   return articles.find((article) => isArticleForLeague(article, leagueSlug) && article.slug === articleSlug) ?? null
