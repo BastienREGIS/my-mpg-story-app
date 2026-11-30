@@ -13,7 +13,7 @@ type Props = {
   dek: string
   contextLabel: string
   articleHref?: string | null
-  matchdayNumber?: number
+  matchdayNumber?: number | null
   matches?: MatchdayScoresRow[]
   managers?: ManagerWithTeam[]
   standingsAfterMatchday?: StandingsHistoryWithManager[]

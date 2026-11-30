@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from "react"
 import { MatchEntryForm, type LeagueOption } from "./MatchEntryForm"
+import { GazetteEditor } from "./GazetteEditor"
 import { cn } from "@/lib/utils"
 
 type AdminMatchWorkspaceProps = {
@@ -73,6 +74,21 @@ export function AdminMatchWorkspace({
       </section>
 
       <MatchEntryForm leagueOptions={leagueOptions} leagueSlug={leagueSlug} />
+
+      <details className="rounded-xl border border-border bg-card/50 p-4 sm:p-5">
+        <summary className="cursor-pointer text-sm font-semibold text-foreground">Publication hors journée · mercato ou interview</summary>
+        <div className="mt-4">
+          <GazetteEditor
+            key={`${leagueSlug}:outside`}
+            leagueSlug={leagueSlug}
+            leagueName={leagueOptions.find((item) => item.slug === leagueSlug)?.name ?? leagueSlug}
+            seasonId={leagueOptions.find((item) => item.slug === leagueSlug)?.seasonId ?? ""}
+            seasonName={leagueOptions.find((item) => item.slug === leagueSlug)?.seasonName ?? "Saison courante"}
+            matchdayNumber={null}
+            outside
+          />
+        </div>
+      </details>
 
       {children}
     </div>

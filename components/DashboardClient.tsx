@@ -66,7 +66,7 @@ export function DashboardClient({ data, previousArticles, featuredGazette }: Das
 
   const ready = matchDataStatus === "ready"
   const isPreseason = !matchResults.some(hasPlayedScore)
-  const heroMatchdayNumber = featuredGazette?.matchdayNumber ?? matchdayNumber
+  const heroMatchdayNumber = featuredGazette ? featuredGazette.matchdayNumber : matchdayNumber
 
   const storyKpis = useMemo(
     () => computeLeagueStoryKpis(managers, standingsHistory, validatedMatchRows),
@@ -89,12 +89,12 @@ export function DashboardClient({ data, previousArticles, featuredGazette }: Das
   )
 
   const matchesForScoresDialog = useMemo(() => {
-    if (!ready || matchResults.length === 0) return []
+    if (!ready || heroMatchdayNumber == null || matchResults.length === 0) return []
     return matchResults.filter((m) => m.matchday_number === heroMatchdayNumber)
   }, [ready, matchResults, heroMatchdayNumber])
 
   const standingsForScoresDialog = useMemo(() => {
-    if (!ready || standingsHistory.length === 0) return []
+    if (!ready || heroMatchdayNumber == null || standingsHistory.length === 0) return []
     return standingsHistory.filter((s) => s.matchday_number === heroMatchdayNumber)
   }, [ready, standingsHistory, heroMatchdayNumber])
 

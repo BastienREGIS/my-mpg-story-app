@@ -16,12 +16,14 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { submitBulkMatchResults, getExistingMatchScoresAction, type MatchEntryActionState } from "./actions"
+import { GazetteEditor } from "./GazetteEditor"
 
 export type LeagueOption = {
   slug: string
   name: string
   /** Saison `is_current` pour cette ligue (alignée avec les actions serveur). */
   seasonId: string | null
+  seasonName: string | null
   teams: { id: string; label: string }[]
 }
 
@@ -517,7 +519,6 @@ export function MatchEntryForm({ leagueOptions, leagueSlug }: MatchEntryFormProp
     } catch {
       /* ignore */
     }
-    setMatchdayNumber("")
     applyEmptyGrid(DEFAULT_ROWS)
   }, [state.ok, state.leagueSlug, leagueSlug, seasonId, applyEmptyGrid])
 
@@ -599,6 +600,7 @@ export function MatchEntryForm({ leagueOptions, leagueSlug }: MatchEntryFormProp
   }
 
   return (
+    <>
     <form action={formAction} onSubmit={prepareSubmit} className="space-y-6 rounded-xl border border-border bg-card p-4 sm:p-6">
       <input type="hidden" name="leagueSlug" value={leagueSlug} />
       <input type="hidden" name="seasonId" value={seasonId} />
@@ -965,5 +967,20 @@ export function MatchEntryForm({ leagueOptions, leagueSlug }: MatchEntryFormProp
 
       <SubmitButton disabled={!canSubmit} />
     </form>
+    <details className="rounded-xl border border-border bg-card/50 p-4 sm:p-5">
+      <summary className="cursor-pointer text-base font-semibold text-foreground">Gazette de la journée</summary>
+      <div className="mt-4">
+        <GazetteEditor
+          key={`${leagueSlug}:${seasonId}:${matchdayNumber}`}
+          leagueSlug={leagueSlug}
+          leagueName={activeLeague?.name ?? leagueSlug}
+          seasonId={seasonId}
+          seasonName={activeLeague?.seasonName ?? "Saison courante"}
+          matchdayNumber={Number.isInteger(Number(matchdayNumber)) && Number(matchdayNumber) > 0 ? Number(matchdayNumber) : null}
+          onSelectMatchday={setMatchdayNumber}
+        />
+      </div>
+    </details>
+    </>
   )
 }

@@ -49,9 +49,10 @@ Aucune mise à jour manuelle de **`standings_history`** n’est nécessaire pour
 
 ## Option B — Formulaire `/admin/match-results`
 
-1. Variables `.env.local` : `SUPABASE_SERVICE_ROLE_KEY`, `ADMIN_MATCH_ENTRY_SECRET`.
+1. Configurer `SUPABASE_SERVICE_ROLE_KEY` et `ADMIN_GAZETTE_USER_IDS` (UUID du compte Supabase Auth autorisé), puis se connecter une fois à l'administration.
 2. Choisir ligue, **numéro de journée** (résolution automatique vers `matchday_id`), équipes, scores.
-3. Si la journée n’existe pas dans `matchdays`, le formulaire refuse l’enregistrement avec un message explicite.
+3. Si la journée n’existe pas dans `matchdays`, le formulaire la crée à l'enregistrement.
+4. La gazette peut être rédigée et enregistrée séparément dans le bloc sous les résultats.
 
 ---
 

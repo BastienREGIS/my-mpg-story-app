@@ -22,6 +22,7 @@ export default async function AdminMatchResultsPage() {
           slug: l.slug,
           name: l.name,
           seasonId: null,
+          seasonName: null,
           teams: [] as { id: string; label: string }[],
         }
       }
@@ -29,7 +30,7 @@ export default async function AdminMatchResultsPage() {
       const teams = managers
         .filter((m) => m.team?.id)
         .map((m) => ({ id: m.team!.id, label: m.team!.name || m.name }))
-      return { slug: l.slug, name: l.name, seasonId: season.id, teams }
+      return { slug: l.slug, name: l.name, seasonId: season.id, seasonName: season.name, teams }
     })
   )
 
@@ -46,7 +47,7 @@ export default async function AdminMatchResultsPage() {
     })
   )
 
-  const formEnabled = Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY && process.env.ADMIN_MATCH_ENTRY_SECRET)
+  const formEnabled = Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY && process.env.ADMIN_GAZETTE_USER_IDS)
 
   /** Première ligue renvoyée par Supabase (`listLeagues` / `order`). */
   const defaultLeagueSlug = leagueOptions[0]?.slug ?? ""
@@ -138,7 +139,7 @@ export default async function AdminMatchResultsPage() {
               </p>
               <ul className="mt-2 list-disc space-y-1 pl-5 font-mono text-xs text-muted-foreground">
                 <li>SUPABASE_SERVICE_ROLE_KEY=… (clé service role, secrète)</li>
-                <li>ADMIN_MATCH_ENTRY_SECRET=… (mot de passe que vous retapez dans le formulaire)</li>
+                <li>ADMIN_GAZETTE_USER_IDS=… (UUID du compte administrateur Supabase Auth)</li>
               </ul>
               <p className="mt-3 text-sm text-muted-foreground">
                 Sinon, utilisez uniquement l’éditeur de table Supabase — procédure décrite dans{" "}

@@ -31,7 +31,7 @@ export type FeaturedGazette = {
   contextLabel: string
   matchdayNumber: number | null
   image: string | null
-  href: string
+  href: string | null
 }
 
 export function getFeaturedGazette(leagueSlug: string): FeaturedGazette | null {

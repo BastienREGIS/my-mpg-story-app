@@ -1,11 +1,7 @@
 "use server"
 
-import { hasAdminAccess, unlockAdminAccess } from "@/lib/admin-access"
+import { getGazetteAdminId } from "@/lib/gazettes"
 
 export async function checkAdminAccess() {
-  return hasAdminAccess()
-}
-
-export async function unlockAdmin(input: string) {
-  return unlockAdminAccess(input)
+  return Boolean(await getGazetteAdminId())
 }

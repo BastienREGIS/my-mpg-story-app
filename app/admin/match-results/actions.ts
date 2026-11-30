@@ -5,7 +5,7 @@ import type { SupabaseClient } from "@supabase/supabase-js"
 import { z } from "zod"
 import { getCurrentSeason, getLeagueBySlug } from "@/lib/queries"
 import { createServiceRoleClient } from "@/lib/supabase/admin"
-import { hasAdminAccess } from "@/lib/admin-access"
+import { getGazetteAdminId } from "@/lib/gazettes"
 
 export type MatchEntryActionState = {
   ok: boolean
@@ -220,7 +220,7 @@ const bulkMetaSchema = z.object({
 const uuid = z.string().uuid()
 
 /**
- * Enregistre plusieurs matchs (service role + secret admin).
+ * Enregistre plusieurs matchs après vérification du compte administrateur Auth.
  * Crée la ligne `matchdays` si elle n’existe pas pour la saison + numéro.
  * Met à jour le score si un match existe déjà pour la même journée et la même paire d’équipes.
  */
@@ -228,8 +228,8 @@ export async function submitBulkMatchResults(
   _prev: MatchEntryActionState,
   formData: FormData
 ): Promise<MatchEntryActionState> {
-  if (!(await hasAdminAccess())) {
-    return { ok: false, message: "Accès expiré ou non autorisé. Rechargez la page et saisissez le code d'accès." }
+  if (!(await getGazetteAdminId())) {
+    return { ok: false, message: "Session administrateur expirée ou non autorisée. Rechargez la page et reconnectez-vous." }
   }
   const supabase = createServiceRoleClient()
   if (!supabase) {
@@ -446,7 +446,7 @@ export async function getExistingMatchScoresAction(
   homeTeamId: string,
   awayTeamId: string
 ): Promise<{ homeScore: number; awayScore: number } | null> {
-  if (!(await hasAdminAccess())) return null
+  if (!(await getGazetteAdminId())) return null
   const supabase = createServiceRoleClient()
   if (!supabase) return null
 
@@ -476,8 +476,8 @@ export async function getExistingMatchScoresAction(
 export async function closeSeasonAction(
   leagueSlug: string
 ): Promise<{ success: boolean; error?: string }> {
-  if (!(await hasAdminAccess())) {
-    return { success: false, error: "Accès expiré ou non autorisé. Rechargez la page et saisissez le code d'accès." }
+  if (!(await getGazetteAdminId())) {
+    return { success: false, error: "Session administrateur expirée ou non autorisée. Rechargez la page et reconnectez-vous." }
   }
   const supabase = createServiceRoleClient()
   if (!supabase) {
@@ -505,8 +505,8 @@ export async function closeSeasonAction(
 export async function reopenSeasonAction(
   leagueSlug: string
 ): Promise<{ success: boolean; error?: string }> {
-  if (!(await hasAdminAccess())) {
-    return { success: false, error: "Accès expiré ou non autorisé. Rechargez la page et saisissez le code d'accès." }
+  if (!(await getGazetteAdminId())) {
+    return { success: false, error: "Session administrateur expirée ou non autorisée. Rechargez la page et reconnectez-vous." }
   }
   const supabase = createServiceRoleClient()
   if (!supabase) {
