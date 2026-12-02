@@ -31,6 +31,8 @@ import {
   computeMatchdayBonusHighlight,
   type MatchBonusRecord,
 } from '@/lib/matchday-narrative'
+import type { MatchEventRecord } from '@/lib/match-events'
+import { OFFICIAL_BONUS_TYPES } from '@/lib/official-bonuses'
 
 /** Options for loading dashboard data (multi-league ready). */
 export type GetDashboardDataOptions = {
@@ -501,6 +503,7 @@ export async function getMatchBonusesForMatchIds(matchIds: string[]): Promise<Ma
     .from('match_bonuses')
     .select('match_id, manager_id, bonus_type, bonus_outcome, created_at, highlight')
     .in('match_id', matchIds)
+    .in('bonus_type', [...OFFICIAL_BONUS_TYPES])
 
   if (error) {
     console.error('Error fetching match_bonuses:', error)
@@ -520,6 +523,7 @@ export async function getHighlightedMatchBonusesForMatchIds(matchIds: string[]):
     .select('match_id, manager_id, bonus_type, bonus_outcome, created_at, highlight')
     .in('match_id', matchIds)
     .eq('highlight', true)
+    .in('bonus_type', [...OFFICIAL_BONUS_TYPES])
 
   if (error) {
     console.error('Error fetching highlighted match_bonuses:', error)
@@ -527,6 +531,56 @@ export async function getHighlightedMatchBonusesForMatchIds(matchIds: string[]):
   }
 
   return (data ?? []) as MatchBonusRecord[]
+}
+
+/** Événements complémentaires mis en avant, indépendants du bonus MPG. */
+export async function getHighlightedMatchEventsForMatchIds(matchIds: string[]): Promise<MatchEventRecord[]> {
+  if (matchIds.length === 0) return []
+
+  const supabase = await createClient()
+  const { data, error } = await supabase
+    .from('match_events')
+    .select('id, match_id, team_id, manager_id, event_type, highlight, created_at')
+    .in('match_id', matchIds)
+    .eq('highlight', true)
+    .eq('is_active', true)
+
+  if (error) {
+    if (error.code === 'PGRST205') {
+      // Garder les anciens coachings en Une tant que la migration n'a pas été appliquée.
+      const { data: legacy, error: legacyError } = await supabase
+        .from('match_bonuses')
+        .select('id, match_id, manager_id, bonus_outcome, highlight, created_at')
+        .in('match_id', matchIds)
+        .eq('bonus_type', 'coaching')
+        .eq('highlight', true)
+      if (legacyError) {
+        console.error('Error fetching legacy coaching events:', legacyError)
+        return []
+      }
+      const eventTypes = {
+        coaching_winning: 'coaching_goal',
+        coaching_winning_despite_scorer_out: 'coaching_scorer_out_win',
+        coaching_losing: 'coaching_scorer_out_loss',
+      } as const
+      return (legacy ?? []).flatMap((row) => {
+        const eventType = eventTypes[row.bonus_outcome as keyof typeof eventTypes]
+        return eventType ? [{
+          id: row.id,
+          match_id: row.match_id,
+          team_id: '',
+          manager_id: row.manager_id,
+          event_type: eventType,
+          highlight: true,
+          created_at: row.created_at,
+        }] : []
+      })
+    }
+    console.error('Error fetching match_events:', error)
+    return []
+  }
+
+  return (data ?? []) as MatchEventRecord[]
 }
 
 export async function getArticles(seasonId: string): Promise<Article[]> {
@@ -833,8 +887,12 @@ export async function getMatchdayEpisodePageData(
     }
   }
 
-  const bonusRows = await getHighlightedMatchBonusesForMatchIds(matchesForMatchday.map((m) => m.id))
-  const bonusHighlight = computeMatchdayBonusHighlight(bonusRows, managers)
+  const matchIds = matchesForMatchday.map((m) => m.id)
+  const [bonusRows, eventRows] = await Promise.all([
+    getHighlightedMatchBonusesForMatchIds(matchIds),
+    getHighlightedMatchEventsForMatchIds(matchIds),
+  ])
+  const bonusHighlight = computeMatchdayBonusHighlight(bonusRows, managers, eventRows)
 
   return {
     league,
@@ -1003,9 +1061,12 @@ export async function getDashboardData(
     matchdayPunchlineFromTable = await getPunchlineForSeasonMatchday(season.id, currentMatchday.number)
     const mdNum = currentMatchday.number
     const idsThisMd = playedMatchResults.filter((r) => r.matchday_number === mdNum).map((r) => r.id)
-    const bonusRows = await getHighlightedMatchBonusesForMatchIds(idsThisMd)
+    const [bonusRows, eventRows] = await Promise.all([
+      getHighlightedMatchBonusesForMatchIds(idsThisMd),
+      getHighlightedMatchEventsForMatchIds(idsThisMd),
+    ])
     matchdayHighlightedBonuses = bonusRows
-    bonusHighlight = computeMatchdayBonusHighlight(bonusRows, managers)
+    bonusHighlight = computeMatchdayBonusHighlight(bonusRows, managers, eventRows)
   }
 
   let seasonRecap: SeasonRecap | null = null

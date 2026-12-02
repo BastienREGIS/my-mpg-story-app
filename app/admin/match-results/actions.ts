@@ -3,14 +3,18 @@
 import { revalidatePath } from "next/cache"
 import type { SupabaseClient } from "@supabase/supabase-js"
 import { z } from "zod"
-import { getCurrentSeason, getLeagueBySlug } from "@/lib/queries"
+import { getCurrentSeason, getLeagueBySlug, getSeasonByIdForLeague } from "@/lib/queries"
 import { createServiceRoleClient } from "@/lib/supabase/admin"
 import { getGazetteAdminId } from "@/lib/gazettes"
+import { isMatchEventType } from "@/lib/match-events"
+import { syncOfficialBonus, syncMatchEvents, type BonusInput, type EventInput } from "@/lib/match-entry-persistence"
+import { isOfficialBonusType, OFFICIAL_BONUS_TYPES } from "@/lib/official-bonuses"
 
 export type MatchEntryActionState = {
   ok: boolean
   message: string
   leagueSlug?: string
+  matchdayNumber?: number
 }
 
 const MAX_BULK_ROWS = 40
@@ -110,105 +114,27 @@ const VALISE_OUTCOMES = new Set(["valise_decisive", "valise_loss", "valise_win_a
 function isValidBonusOutcome(bonusType: string, outcome: string): boolean {
   const t = bonusType.toLowerCase()
   const o = outcome.toLowerCase()
-  if (t === "coaching") return new Set(["coaching_winning", "coaching_winning_despite_scorer_out", "coaching_losing"]).has(o)
+  if (!isOfficialBonusType(t)) return false
   if (t === "miroir") return MIROIR_OUTCOMES.has(o)
   if (t === "valise_nanard") return VALISE_OUTCOMES.has(o)
   return STANDARD_BONUS_OUTCOMES.has(o)
 }
 
-async function syncMatchBonusesDual(
-  supabase: SupabaseClient,
-  matchId: string,
-  home_team_id: string,
-  away_team_id: string,
-  seasonId: string,
-  homeBonusTypeRaw: string,
-  homeBonusOutcomeRaw: string,
-  awayBonusTypeRaw: string,
-  awayBonusOutcomeRaw: string,
-  homeHighlight: boolean,
-  awayHighlight: boolean
-): Promise<{ error: string } | { ok: true }> {
-  const { error: delErr } = await supabase.from("match_bonuses").delete().eq("match_id", matchId)
-  if (delErr) return { error: delErr.message }
-
-  const homeT = homeBonusTypeRaw.trim().toLowerCase()
-  const awayT = awayBonusTypeRaw.trim().toLowerCase()
-
-  type Ins = { manager_id: string; bonus_type: string; bonus_outcome: string; highlight: boolean }
-  const toInsert: Ins[] = []
-
-  if (homeT) {
-    const ho = homeBonusOutcomeRaw.trim().toLowerCase()
-    if (!ho) {
-      return {
-        error:
-          "Bonus domicile : choisissez un résultat pour le type de bonus sélectionné, ou repassez le type sur « Aucun ».",
-      }
-    }
-    if (!isValidBonusOutcome(homeT, ho)) {
-      return { error: "Bonus domicile : combinaison type / résultat invalide." }
-    }
-    const { data: homeRow, error: hErr } = await supabase
-      .from("teams")
-      .select("manager_id")
-      .eq("id", home_team_id)
-      .eq("season_id", seasonId)
-      .maybeSingle()
-    if (hErr) return { error: hErr.message }
-    if (!homeRow?.manager_id) {
-      return { error: "Impossible de résoudre l’entraîneur pour l’équipe domicile." }
-    }
-    toInsert.push({
-      manager_id: homeRow.manager_id,
-      bonus_type: homeT,
-      bonus_outcome: ho,
-      highlight: homeHighlight,
-    })
+function parseEvents(formData: FormData, side: "home" | "away", rowIndex: number): EventInput[] | { error: string } {
+  const count = Number(String(formData.get(`${side}_event_count_${rowIndex}`) ?? "0"))
+  if (!Number.isInteger(count) || count < 0 || count > 5) return { error: "Nombre d’événements invalide." }
+  const events: EventInput[] = []
+  const seen = new Set<string>()
+  for (let j = 0; j < count; j++) {
+    const type = String(formData.get(`${side}_event_type_${rowIndex}_${j}`) ?? "")
+    const id = String(formData.get(`${side}_event_id_${rowIndex}_${j}`) ?? "")
+    if (!isMatchEventType(type)) return { error: "Choisissez un type pour chaque événement ajouté." }
+    if (seen.has(type)) return { error: "Le même événement est saisi deux fois pour cette équipe." }
+    if (id && !uuid.safeParse(id).success) return { error: "Identifiant d’événement invalide." }
+    seen.add(type)
+    events.push({ id: id || null, type, highlight: formData.get(`${side}_event_highlight_${rowIndex}_${j}`) === "on" })
   }
-
-  if (awayT) {
-    const ao = awayBonusOutcomeRaw.trim().toLowerCase()
-    if (!ao) {
-      return {
-        error:
-          "Bonus extérieur : choisissez un résultat pour le type de bonus sélectionné, ou repassez le type sur « Aucun ».",
-      }
-    }
-    if (!isValidBonusOutcome(awayT, ao)) {
-      return { error: "Bonus extérieur : combinaison type / résultat invalide." }
-    }
-    const { data: awayRow, error: aErr } = await supabase
-      .from("teams")
-      .select("manager_id")
-      .eq("id", away_team_id)
-      .eq("season_id", seasonId)
-      .maybeSingle()
-    if (aErr) return { error: aErr.message }
-    if (!awayRow?.manager_id) {
-      return { error: "Impossible de résoudre l’entraîneur pour l’équipe extérieur." }
-    }
-    toInsert.push({
-      manager_id: awayRow.manager_id,
-      bonus_type: awayT,
-      bonus_outcome: ao,
-      highlight: awayHighlight,
-    })
-  }
-
-  if (toInsert.length === 0) return { ok: true }
-
-  const { error: insErr } = await supabase.from("match_bonuses").insert(
-    toInsert.map((row) => ({
-      match_id: matchId,
-      manager_id: row.manager_id,
-      bonus_type: row.bonus_type,
-      bonus_outcome: row.bonus_outcome,
-      highlight: row.highlight,
-    }))
-  )
-  if (insErr) return { error: insErr.message }
-  return { ok: true }
+  return events
 }
 
 const bulkMetaSchema = z.object({
@@ -240,6 +166,12 @@ export async function submitBulkMatchResults(
     }
   }
 
+  const { error: eventsTableError } = await supabase.from("match_events").select("id").limit(1)
+  const eventsTableAvailable = !eventsTableError
+  if (eventsTableError && eventsTableError.code !== "PGRST205") {
+    return { ok: false, message: `Vérification des événements impossible : ${eventsTableError.message}` }
+  }
+
   const rawMeta = {
     leagueSlug: String(formData.get("leagueSlug") ?? ""),
     matchday_number: formData.get("matchday_number"),
@@ -262,16 +194,11 @@ export async function submitBulkMatchResults(
     return { ok: false, message: "Ligue introuvable." }
   }
 
-  const season = await getCurrentSeason(league.id)
+  const season = seasonIdFromForm
+    ? await getSeasonByIdForLeague(league.id, seasonIdFromForm)
+    : await getCurrentSeason(league.id)
   if (!season) {
-    return { ok: false, message: "Aucune saison courante pour cette ligue." }
-  }
-
-  if (seasonIdFromForm && seasonIdFromForm !== season.id) {
-    return {
-      ok: false,
-      message: "La saison active a changé : rechargez la page puis réessayez.",
-    }
+    return { ok: false, message: "Saison introuvable pour cette ligue. Rechargez la page." }
   }
 
   type ParsedRow =
@@ -362,7 +289,7 @@ export async function submitBulkMatchResults(
 
   const { data: teams, error: teamErr } = await supabase
     .from("teams")
-    .select("id")
+    .select("id, manager_id")
     .eq("season_id", season.id)
     .in("id", [...teamIds])
 
@@ -377,6 +304,37 @@ export async function submitBulkMatchResults(
         message: `Ligne ${r.lineIndex} : une ou deux équipes n’appartiennent pas à la saison de cette ligue.`,
       }
     }
+  }
+
+  const prepared = new Map<number, {
+    homeBonus: BonusInput; awayBonus: BonusInput; homeEvents: EventInput[]; awayEvents: EventInput[]
+  }>()
+  for (const r of toSave) {
+    const i = r.lineIndex - 1
+    const homeBonus: BonusInput = {
+      type: String(formData.get(`home_bonus_type_${i}`) ?? "").trim().toLowerCase(),
+      outcome: String(formData.get(`home_bonus_outcome_${i}`) ?? "").trim().toLowerCase(),
+      highlight: formData.get(`home_bonus_highlight_${i}`) === "on",
+    }
+    const awayBonus: BonusInput = {
+      type: String(formData.get(`away_bonus_type_${i}`) ?? "").trim().toLowerCase(),
+      outcome: String(formData.get(`away_bonus_outcome_${i}`) ?? "").trim().toLowerCase(),
+      highlight: formData.get(`away_bonus_highlight_${i}`) === "on",
+    }
+    for (const [label, bonus] of [["domicile", homeBonus], ["extérieur", awayBonus]] as const) {
+      if (bonus.type && !isValidBonusOutcome(bonus.type, bonus.outcome)) {
+        return { ok: false, message: `Ligne ${r.lineIndex} : bonus ${label}, combinaison type / résultat invalide.` }
+      }
+    }
+    const homeEvents = parseEvents(formData, "home", i)
+    const awayEvents = parseEvents(formData, "away", i)
+    if ("error" in homeEvents) return { ok: false, message: `Ligne ${r.lineIndex}, domicile : ${homeEvents.error}` }
+    if ("error" in awayEvents) return { ok: false, message: `Ligne ${r.lineIndex}, extérieur : ${awayEvents.error}` }
+    prepared.set(i, { homeBonus, awayBonus, homeEvents, awayEvents })
+  }
+
+  if (!eventsTableAvailable && [...prepared.values()].some((row) => row.homeEvents.length || row.awayEvents.length)) {
+    return { ok: false, message: "Pour enregistrer des événements complémentaires, appliquez scripts/011_match_events.sql dans Supabase." }
   }
 
   const md = await ensureMatchdayId(supabase, season.id, matchday_number)
@@ -400,31 +358,18 @@ export async function submitBulkMatchResults(
       }
     }
 
-    const i = r.lineIndex - 1
-    const homeBonusType = String(formData.get(`home_bonus_type_${i}`) ?? "").trim()
-    const homeBonusOutcome = String(formData.get(`home_bonus_outcome_${i}`) ?? "").trim()
-    const awayBonusType = String(formData.get(`away_bonus_type_${i}`) ?? "").trim()
-    const awayBonusOutcome = String(formData.get(`away_bonus_outcome_${i}`) ?? "").trim()
-    const homeHighlight = String(formData.get(`home_bonus_highlight_${i}`) ?? "") === "on"
-    const awayHighlight = String(formData.get(`away_bonus_highlight_${i}`) ?? "") === "on"
-
-    const bonusSync = await syncMatchBonusesDual(
-      supabase,
-      res.matchId,
-      r.home_team_id,
-      r.away_team_id,
-      season.id,
-      homeBonusType,
-      homeBonusOutcome,
-      awayBonusType,
-      awayBonusOutcome,
-      homeHighlight,
-      awayHighlight
-    )
-    if ("error" in bonusSync) {
-      return {
-        ok: false,
-        message: `Ligne ${r.lineIndex} : ${bonusSync.error}`,
+    const input = prepared.get(r.lineIndex - 1)!
+    for (const [side, teamId, bonus, events] of [
+      ["domicile", r.home_team_id, input.homeBonus, input.homeEvents],
+      ["extérieur", r.away_team_id, input.awayBonus, input.awayEvents],
+    ] as const) {
+      const managerId = teams?.find((team) => team.id === teamId)?.manager_id
+      if (!managerId) return { ok: false, message: `Ligne ${r.lineIndex} : entraîneur ${side} introuvable.` }
+      const bonusSync = await syncOfficialBonus(supabase, res.matchId, managerId, bonus, OFFICIAL_BONUS_TYPES)
+      if ("error" in bonusSync) return { ok: false, message: `Ligne ${r.lineIndex} : ${bonusSync.error}` }
+      if (eventsTableAvailable) {
+        const eventSync = await syncMatchEvents(supabase, res.matchId, teamId, managerId, events)
+        if ("error" in eventSync) return { ok: false, message: `Ligne ${r.lineIndex} : ${eventSync.error}` }
       }
     }
   }
@@ -437,15 +382,25 @@ export async function submitBulkMatchResults(
     ok: true,
     message: "Résultats enregistrés (ajout ou mise à jour)",
     leagueSlug,
+    matchdayNumber: matchday_number,
   }
 }
 
-export async function getExistingMatchScoresAction(
+export type ExistingMatchEntry = {
+  homeScore: number
+  awayScore: number
+  homeBonus: BonusInput
+  awayBonus: BonusInput
+  homeEvents: EventInput[]
+  awayEvents: EventInput[]
+}
+
+export async function getExistingMatchEntryAction(
   seasonId: string,
   matchdayNumber: number,
   homeTeamId: string,
   awayTeamId: string
-): Promise<{ homeScore: number; awayScore: number } | null> {
+): Promise<ExistingMatchEntry | { error: string } | null> {
   if (!(await getGazetteAdminId())) return null
   const supabase = createServiceRoleClient()
   if (!supabase) return null
@@ -460,16 +415,41 @@ export async function getExistingMatchScoresAction(
 
   const { data: match } = await supabase
     .from("matches")
-    .select("home_score, away_score")
+    .select("id, home_score, away_score")
     .eq("matchday_id", md.id)
     .eq("home_team_id", homeTeamId)
     .eq("away_team_id", awayTeamId)
     .maybeSingle()
   if (!match) return null
 
+  const { data: teams, error: teamError } = await supabase.from("teams")
+    .select("id, manager_id").in("id", [homeTeamId, awayTeamId]).eq("season_id", seasonId)
+  if (teamError || teams?.length !== 2) return { error: teamError?.message ?? "Équipes introuvables." }
+  const homeManagerId = teams.find((team) => team.id === homeTeamId)?.manager_id
+  const awayManagerId = teams.find((team) => team.id === awayTeamId)?.manager_id
+  const [{ data: bonuses, error: bonusError }, { data: events, error: eventError }] = await Promise.all([
+    supabase.from("match_bonuses").select("manager_id, bonus_type, bonus_outcome, highlight")
+      .eq("match_id", match.id).in("bonus_type", [...OFFICIAL_BONUS_TYPES]),
+    supabase.from("match_events").select("id, team_id, event_type, highlight").eq("match_id", match.id).eq("is_active", true),
+  ])
+  if (bonusError || (eventError && eventError.code !== "PGRST205")) {
+    return { error: bonusError?.message ?? eventError?.message ?? "Chargement impossible." }
+  }
+  const bonusFor = (managerId: string | undefined): BonusInput => {
+    const row = bonuses?.find((item) => item.manager_id === managerId)
+    return { type: row?.bonus_type ?? "", outcome: row?.bonus_outcome ?? "", highlight: row?.highlight === true }
+  }
+  const eventsFor = (teamId: string): EventInput[] => (events ?? [])
+    .filter((item) => item.team_id === teamId && isMatchEventType(item.event_type))
+    .map((item) => ({ id: item.id, type: item.event_type as EventInput["type"], highlight: item.highlight === true }))
+
   return {
     homeScore: match.home_score ?? 0,
     awayScore: match.away_score ?? 0,
+    homeBonus: bonusFor(homeManagerId),
+    awayBonus: bonusFor(awayManagerId),
+    homeEvents: eventsFor(homeTeamId),
+    awayEvents: eventsFor(awayTeamId),
   }
 }
 

@@ -1,4 +1,6 @@
 import { getBonusNarrative } from "@/lib/bonus-narrative"
+import { getMatchEventLabel, getMatchEventNarrative, type MatchEventRecord } from "@/lib/match-events"
+import { selectEditorialHighlights } from "@/lib/editorial-highlights"
 import { normalizeTeamName } from "@/lib/league-lore"
 import type { BonusHighlightBlock, BonusNarrativeEntry, ManagerWithTeam, StandingsHistoryWithManager } from "@/lib/types"
 
@@ -49,14 +51,16 @@ function editorialSortTier(outcome: string): number {
 }
 
 /**
- * Construit le bloc « LES COUPS TORDUS DE LA JOURNÉE » à partir des bonus `highlight = true` uniquement.
+ * Construit le bloc éditorial à partir des bonus et événements mis en avant.
  */
 /** Attend des lignes déjà filtrées (`highlight = true`) depuis la requête. */
 export function computeMatchdayBonusHighlight(
   bonuses: MatchBonusRecord[],
-  managers: ManagerWithTeam[]
+  managers: ManagerWithTeam[],
+  events: MatchEventRecord[] = []
 ): BonusHighlightBlock | null {
-  if (bonuses.length === 0) return null
+  const selected = selectEditorialHighlights(bonuses, events)
+  if (selected.bonuses.length === 0 && selected.events.length === 0) return null
 
   type Row = {
     coachName: string
@@ -68,7 +72,7 @@ export function computeMatchdayBonusHighlight(
 
   const rows: Row[] = []
 
-  for (const row of bonuses) {
+  for (const row of selected.bonuses) {
     const mgr = managers.find((m) => m.id === row.manager_id)
     const coachName = mgr ? (mgr.display_name ?? mgr.name) : "Le coach"
     const teamName = mgr?.team?.name?.trim() || "son équipe"
@@ -80,6 +84,18 @@ export function computeMatchdayBonusHighlight(
       narrative,
       tier: editorialSortTier(row.bonus_outcome),
       createdMs: tieBreakerMs(row.created_at ?? null),
+    })
+  }
+
+  for (const event of selected.events) {
+    const mgr = managers.find((m) => m.id === event.manager_id)
+    const coachName = mgr ? (mgr.display_name ?? mgr.name) : "Le coach"
+    rows.push({
+      coachName,
+      bonusTypeLabel: getMatchEventLabel(event.event_type),
+      narrative: getMatchEventNarrative(event.event_type, coachName),
+      tier: event.event_type === "coaching_scorer_out_loss" ? 4 : 2,
+      createdMs: tieBreakerMs(event.created_at ?? null),
     })
   }
 

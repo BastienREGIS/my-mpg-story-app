@@ -1,9 +1,12 @@
 "use client"
 
 import { useEffect, useState, type ReactNode } from "react"
+import Link from "next/link"
+import { ArrowUpRight } from "lucide-react"
 import { MatchEntryForm, type LeagueOption } from "./MatchEntryForm"
 import { GazetteEditor } from "./GazetteEditor"
 import { cn } from "@/lib/utils"
+import { Button } from "@/components/ui/button"
 
 type AdminMatchWorkspaceProps = {
   leagueOptions: LeagueOption[]
@@ -32,11 +35,22 @@ export function AdminMatchWorkspace({
   return (
     <div className="space-y-4">
       <section className="rounded-xl border border-border bg-card/50 p-4 sm:p-5">
-        <h2 className="text-sm font-semibold text-foreground">Ligue active</h2>
-        <p className="mt-1 text-xs text-muted-foreground">
-          Journées, matchs et résultats sont enregistrés pour la saison courante (
-          <code className="rounded bg-muted px-1">is_current</code>) de la ligue choisie.
-        </p>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <h2 className="text-sm font-semibold text-foreground">Ligue active</h2>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Choisissez la ligue, puis la saison dans le formulaire pour saisir ou corriger une journée.
+            </p>
+          </div>
+          {leagueSlug ? (
+            <Button asChild variant="outline" className="w-full sm:w-auto">
+              <Link href={`/ligue/${leagueSlug}`}>
+                Retour au tableau de bord en ligne
+                <ArrowUpRight aria-hidden />
+              </Link>
+            </Button>
+          ) : null}
+        </div>
         <div className="mt-3">
           {leagueOptions.length > 1 ? (
             <div

@@ -1,6 +1,6 @@
 import Link from "next/link"
 import { ClipboardList } from "lucide-react"
-import { getCurrentSeason, getManagers, listLeagues } from "@/lib/queries"
+import { getCurrentSeason, getManagers, getSeasonsForLeague, listLeagues } from "@/lib/queries"
 import { AdminMatchWorkspace } from "./AdminMatchWorkspace"
 import { AccessGate } from "@/components/admin/AccessGate"
 import { SeasonManager } from "@/components/admin/SeasonManager"
@@ -16,7 +16,17 @@ export default async function AdminMatchResultsPage() {
 
   const leagueOptions: LeagueOption[] = await Promise.all(
     leagues.map(async (l) => {
-      const season = await getCurrentSeason(l.id)
+      const [season, allSeasons] = await Promise.all([getCurrentSeason(l.id), getSeasonsForLeague(l.id)])
+      const seasons = await Promise.all(allSeasons.map(async (item) => {
+        const participants = await getManagers(l.id, item.id)
+        return {
+          id: item.id,
+          name: item.name,
+          isCurrent: item.is_current === true,
+          teams: participants.filter((m) => m.team?.id)
+            .map((m) => ({ id: m.team!.id, label: m.team!.name || m.name })),
+        }
+      }))
       if (!season) {
         return {
           slug: l.slug,
@@ -24,13 +34,11 @@ export default async function AdminMatchResultsPage() {
           seasonId: null,
           seasonName: null,
           teams: [] as { id: string; label: string }[],
+          seasons,
         }
       }
-      const managers = await getManagers(l.id, season.id)
-      const teams = managers
-        .filter((m) => m.team?.id)
-        .map((m) => ({ id: m.team!.id, label: m.team!.name || m.name }))
-      return { slug: l.slug, name: l.name, seasonId: season.id, seasonName: season.name, teams }
+      const teams = seasons.find((item) => item.id === season.id)?.teams ?? []
+      return { slug: l.slug, name: l.name, seasonId: season.id, seasonName: season.name, teams, seasons }
     })
   )
 

@@ -9,14 +9,15 @@ import {
   useState,
   type FormEvent,
 } from "react"
-import Link from "next/link"
 import { useFormStatus } from "react-dom"
 import { Plus } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { submitBulkMatchResults, getExistingMatchScoresAction, type MatchEntryActionState } from "./actions"
+import { submitBulkMatchResults, getExistingMatchEntryAction, type MatchEntryActionState } from "./actions"
+import { MATCH_EVENT_OPTIONS, type MatchEventType } from "@/lib/match-events"
 import { GazetteEditor } from "./GazetteEditor"
+import { SaveConfirmation } from "./SaveConfirmation"
 
 export type LeagueOption = {
   slug: string
@@ -25,6 +26,7 @@ export type LeagueOption = {
   seasonId: string | null
   seasonName: string | null
   teams: { id: string; label: string }[]
+  seasons: { id: string; name: string; isCurrent: boolean; teams: { id: string; label: string }[] }[]
 }
 
 const DEFAULT_ROWS = 6
@@ -41,10 +43,9 @@ const BONUS_TYPE_OPTIONS: { value: string; label: string }[] = [
   { value: "valise_nanard", label: "Valise à Nanard" },
   { value: "mcdo_plus", label: "McDo+" },
   { value: "capitaine", label: "Capitaine" },
-  { value: "coaching", label: "Coaching" },
 ]
 
-/** Types dont le résultat est déduit des buts (Miroir, Valise à Nanard et Coaching = manuels). */
+/** Types dont le résultat est déduit des buts (Miroir et Valise à Nanard = manuels). */
 const AUTO_OUTCOME_TYPES = new Set([
   "zahia",
   "suarez",
@@ -103,6 +104,37 @@ type AdminMatchDraftV1 = {
   awayMirrorOutcomes: string[]
   homeBonusHighlights: boolean[]
   awayBonusHighlights: boolean[]
+  homeEvents?: EventDraft[][]
+  awayEvents?: EventDraft[][]
+}
+
+type EventDraft = { id: string | null; type: MatchEventType | ""; highlight: boolean }
+
+function emptyEventGrid(rows: number): EventDraft[][] {
+  return Array.from({ length: rows }, () => [])
+}
+
+function restoreEventGrid(value: unknown, rows: number): EventDraft[][] {
+  if (!Array.isArray(value)) return emptyEventGrid(rows)
+  return Array.from({ length: rows }, (_, i) => {
+    const items = value[i]
+    if (!Array.isArray(items)) return []
+    return items.slice(0, 5).filter((item): item is EventDraft =>
+      Boolean(item && typeof item === "object" &&
+        (item.id === null || typeof item.id === "string") &&
+        (item.type === "" || MATCH_EVENT_OPTIONS.some((option) => option.value === item.type)) &&
+        typeof item.highlight === "boolean"))
+  })
+}
+
+function restoreLegacyCoachingDraft(type: string, outcome: string, highlight: boolean): EventDraft[] {
+  if (type !== "coaching") return []
+  const mapped: Record<string, MatchEventType> = {
+    coaching_winning: "coaching_goal",
+    coaching_winning_despite_scorer_out: "coaching_scorer_out_win",
+    coaching_losing: "coaching_scorer_out_loss",
+  }
+  return mapped[outcome] ? [{ id: null, type: mapped[outcome], highlight }] : []
 }
 
 function draftStorageKey(leagueSlug: string, seasonId: string) {
@@ -293,28 +325,6 @@ function BonusOutcomeBlock({
     )
   }
 
-  if (bt === "coaching") {
-    return (
-      <div className="border-l-2 border-muted/80 pl-3 sm:ml-[calc(8rem+0.75rem)]">
-        <div className="flex flex-col gap-1.5 sm:flex-row sm:items-start sm:gap-3">
-          <label htmlFor={name} className="text-sm text-muted-foreground sm:mt-2 sm:w-32 sm:shrink-0">Résultat</label>
-          <select
-            id={name}
-            name={name}
-            className={`${selectClassName} sm:flex-1`}
-            value={mirrorOutcome}
-            onChange={(e) => onMirrorOutcomeChange(e.target.value)}
-          >
-            <option value="">— Choisir —</option>
-            <option value="coaching_winning">Coaching gagnant : le joueur entré a marqué</option>
-            <option value="coaching_winning_despite_scorer_out">Coaching gagnant malgré le joueur sorti qui avait marqué</option>
-            <option value="coaching_losing">Coaching perdant : le joueur sorti avait marqué</option>
-          </select>
-        </div>
-      </div>
-    )
-  }
-
   if (isAutoOutcomeBonusType(bt)) {
     const outcome = computeAutoBonusOutcome(prefix, homeScore, awayScore)
     return (
@@ -328,8 +338,55 @@ function BonusOutcomeBlock({
   return null
 }
 
+function EventsEditor({
+  side, rowIndex, teamLabel, events, onChange,
+}: {
+  side: "home" | "away"
+  rowIndex: number
+  teamLabel: string
+  events: EventDraft[]
+  onChange: (events: EventDraft[]) => void
+}) {
+  return (
+    <div className="space-y-2 border-t border-border/40 pt-3 sm:ml-[calc(8rem+0.75rem)]">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs font-semibold text-muted-foreground">Événements complémentaires · {teamLabel}</p>
+        <Button type="button" variant="outline" size="sm" disabled={events.length >= MATCH_EVENT_OPTIONS.length}
+          onClick={() => onChange([...events, { id: null, type: "", highlight: false }])}>
+          <Plus className="size-3.5" /> Ajouter
+        </Button>
+      </div>
+      <input type="hidden" name={`${side}_event_count_${rowIndex}`} value={events.length} />
+      {events.map((event, j) => (
+        <div key={event.id ?? `${side}-${rowIndex}-${j}`} className="space-y-2 rounded-md border border-border/60 bg-background/30 p-2.5">
+          <input type="hidden" name={`${side}_event_id_${rowIndex}_${j}`} value={event.id ?? ""} />
+          <div className="flex flex-wrap gap-2">
+            <select name={`${side}_event_type_${rowIndex}_${j}`} aria-label={`Événement ${j + 1} de ${teamLabel}`}
+              value={event.type} required className={`${selectClassName} min-w-0 flex-1`}
+              onChange={(e) => onChange(events.map((item, k) => k === j ? { ...item, type: e.target.value as MatchEventType } : item))}>
+              <option value="">— Choisir un événement —</option>
+              {MATCH_EVENT_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}
+                  disabled={events.some((other, k) => k !== j && other.type === option.value)}>{option.label}</option>
+              ))}
+            </select>
+            <Button type="button" variant="ghost" size="sm" onClick={() => onChange(events.filter((_, k) => k !== j))}>Supprimer</Button>
+          </div>
+          <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+            <input type="checkbox" name={`${side}_event_highlight_${rowIndex}_${j}`} value="on"
+              checked={event.highlight} onChange={(e) => onChange(events.map((item, k) => k === j ? { ...item, highlight: e.target.checked } : item))}
+              className="size-4 shrink-0 rounded border border-input accent-primary" />
+            Mettre cet événement en avant dans la synthèse
+          </label>
+        </div>
+      ))}
+    </div>
+  )
+}
+
 export function MatchEntryForm({ leagueOptions, leagueSlug }: MatchEntryFormProps) {
   const [state, formAction] = useActionState(submitBulkMatchResults, initialState)
+  const [selectedSeasonId, setSelectedSeasonId] = useState("")
   const [matchdayNumber, setMatchdayNumber] = useState("")
   const [numRows, setNumRows] = useState(DEFAULT_ROWS)
   const [homeSelections, setHomeSelections] = useState<string[]>(() => Array(DEFAULT_ROWS).fill(""))
@@ -350,13 +407,20 @@ export function MatchEntryForm({ leagueOptions, leagueSlug }: MatchEntryFormProp
   const [awayBonusHighlights, setAwayBonusHighlights] = useState<boolean[]>(() =>
     Array(DEFAULT_ROWS).fill(false)
   )
+  const [homeEvents, setHomeEvents] = useState<EventDraft[][]>(() => emptyEventGrid(DEFAULT_ROWS))
+  const [awayEvents, setAwayEvents] = useState<EventDraft[][]>(() => emptyEventGrid(DEFAULT_ROWS))
+  const [entryLoadError, setEntryLoadError] = useState("")
+  const [loadingEntries, setLoadingEntries] = useState(0)
 
   const activeLeague = useMemo(
     () => leagueOptions.find((l) => l.slug === leagueSlug),
     [leagueOptions, leagueSlug]
   )
-  const teams = activeLeague?.teams ?? []
-  const seasonId = activeLeague?.seasonId ?? ""
+  useEffect(() => setSelectedSeasonId(activeLeague?.seasonId ?? activeLeague?.seasons[0]?.id ?? ""), [activeLeague?.slug, activeLeague?.seasonId])
+  const selectedSeason = activeLeague?.seasons.find((item) => item.id === selectedSeasonId)
+  const teams = selectedSeason?.teams ?? activeLeague?.teams ?? []
+  const seasonId = selectedSeason?.id ?? activeLeague?.seasonId ?? ""
+  const seasonName = selectedSeason?.name ?? activeLeague?.seasonName ?? "Saison courante"
   const canSubmit = teams.length >= 2 && Boolean(seasonId)
 
   const applyEmptyGrid = useCallback((rows: number) => {
@@ -372,6 +436,9 @@ export function MatchEntryForm({ leagueOptions, leagueSlug }: MatchEntryFormProp
     setAwayMirrorOutcomes(Array(n).fill(""))
     setHomeBonusHighlights(Array(n).fill(false))
     setAwayBonusHighlights(Array(n).fill(false))
+    setHomeEvents(emptyEventGrid(n))
+    setAwayEvents(emptyEventGrid(n))
+    setEntryLoadError("")
   }, [])
 
   useEffect(() => {
@@ -410,12 +477,20 @@ export function MatchEntryForm({ leagueOptions, leagueSlug }: MatchEntryFormProp
     setAwaySelections(padRowArray(parsed.awaySelections as unknown[], n, "").map(String))
     setHomeScores(padRowArray(parsed.homeScores as unknown[], n, 0).map(clampIntScore))
     setAwayScores(padRowArray(parsed.awayScores as unknown[], n, 0).map(clampIntScore))
-    setHomeBonusTypeSelections(padRowArray(parsed.homeBonusTypeSelections as unknown[], n, "").map(String))
-    setAwayBonusTypeSelections(padRowArray(parsed.awayBonusTypeSelections as unknown[], n, "").map(String))
-    setHomeMirrorOutcomes(padRowArray(parsed.homeMirrorOutcomes as unknown[], n, "").map(String))
-    setAwayMirrorOutcomes(padRowArray(parsed.awayMirrorOutcomes as unknown[], n, "").map(String))
-    setHomeBonusHighlights(padRowArray(parsed.homeBonusHighlights as unknown[], n, false).map(Boolean))
-    setAwayBonusHighlights(padRowArray(parsed.awayBonusHighlights as unknown[], n, false).map(Boolean))
+    const restoredHomeTypes = padRowArray(parsed.homeBonusTypeSelections as unknown[], n, "").map(String)
+    const restoredAwayTypes = padRowArray(parsed.awayBonusTypeSelections as unknown[], n, "").map(String)
+    const restoredHomeOutcomes = padRowArray(parsed.homeMirrorOutcomes as unknown[], n, "").map(String)
+    const restoredAwayOutcomes = padRowArray(parsed.awayMirrorOutcomes as unknown[], n, "").map(String)
+    const restoredHomeHighlights = padRowArray(parsed.homeBonusHighlights as unknown[], n, false).map(Boolean)
+    const restoredAwayHighlights = padRowArray(parsed.awayBonusHighlights as unknown[], n, false).map(Boolean)
+    setHomeBonusTypeSelections(restoredHomeTypes.map((type) => type === "coaching" ? "" : type))
+    setAwayBonusTypeSelections(restoredAwayTypes.map((type) => type === "coaching" ? "" : type))
+    setHomeMirrorOutcomes(restoredHomeOutcomes)
+    setAwayMirrorOutcomes(restoredAwayOutcomes)
+    setHomeBonusHighlights(restoredHomeHighlights)
+    setAwayBonusHighlights(restoredAwayHighlights)
+    setHomeEvents(restoreEventGrid(parsed.homeEvents, n).map((events, i) => events.length ? events : restoreLegacyCoachingDraft(restoredHomeTypes[i], restoredHomeOutcomes[i], restoredHomeHighlights[i])))
+    setAwayEvents(restoreEventGrid(parsed.awayEvents, n).map((events, i) => events.length ? events : restoreLegacyCoachingDraft(restoredAwayTypes[i], restoredAwayOutcomes[i], restoredAwayHighlights[i])))
   }, [leagueSlug, seasonId, applyEmptyGrid])
 
   const saveDraftTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -440,6 +515,8 @@ export function MatchEntryForm({ leagueOptions, leagueSlug }: MatchEntryFormProp
           awayMirrorOutcomes,
           homeBonusHighlights,
           awayBonusHighlights,
+          homeEvents,
+          awayEvents,
         }
         localStorage.setItem(draftStorageKey(leagueSlug, seasonId), JSON.stringify(payload))
       } catch {
@@ -465,16 +542,11 @@ export function MatchEntryForm({ leagueOptions, leagueSlug }: MatchEntryFormProp
     awayMirrorOutcomes,
     homeBonusHighlights,
     awayBonusHighlights,
+    homeEvents,
+    awayEvents,
   ])
 
-  const prefetchedKeys = useRef<Set<string>>(new Set())
-  const lastSeasonId = useRef<string>("")
-  useEffect(() => {
-    if (seasonId !== lastSeasonId.current) {
-      prefetchedKeys.current.clear()
-      lastSeasonId.current = seasonId
-    }
-  }, [seasonId])
+  const loadedKeys = useRef<string[]>([])
   useEffect(() => {
     const mdNum = parseInt(matchdayNumber, 10)
     if (!seasonId || !Number.isInteger(mdNum) || mdNum < 1) return
@@ -482,15 +554,24 @@ export function MatchEntryForm({ leagueOptions, leagueSlug }: MatchEntryFormProp
     for (let i = 0; i < homeSelections.length; i++) {
       const homeId = homeSelections[i] ?? ""
       const awayId = awaySelections[i] ?? ""
-      if (!homeId || !awayId) continue
+      if (!homeId || !awayId) {
+        loadedKeys.current[i] = ""
+        continue
+      }
 
-      const key = `${seasonId}:${mdNum}:${homeId}:${awayId}`
-      if (prefetchedKeys.current.has(key)) continue
-      prefetchedKeys.current.add(key)
+      const key = `${i}:${seasonId}:${mdNum}:${homeId}:${awayId}`
+      if (loadedKeys.current[i] === key) continue
+      loadedKeys.current[i] = key
 
       const idx = i
-      getExistingMatchScoresAction(seasonId, mdNum, homeId, awayId).then((result) => {
+      setLoadingEntries((count) => count + 1)
+      getExistingMatchEntryAction(seasonId, mdNum, homeId, awayId).then((result) => {
+        if (loadedKeys.current[idx] !== key) return
         if (!result) return
+        if ("error" in result) {
+          setEntryLoadError(`Données existantes non chargées : ${result.error}`)
+          return
+        }
         setHomeScores((prev) => {
           const next = [...prev]
           next[idx] = result.homeScore
@@ -501,7 +582,17 @@ export function MatchEntryForm({ leagueOptions, leagueSlug }: MatchEntryFormProp
           next[idx] = result.awayScore
           return next
         })
-      })
+        setHomeBonusTypeSelections((prev) => prev.map((value, j) => j === idx ? result.homeBonus.type : value))
+        setAwayBonusTypeSelections((prev) => prev.map((value, j) => j === idx ? result.awayBonus.type : value))
+        setHomeMirrorOutcomes((prev) => prev.map((value, j) => j === idx ? result.homeBonus.outcome : value))
+        setAwayMirrorOutcomes((prev) => prev.map((value, j) => j === idx ? result.awayBonus.outcome : value))
+        setHomeBonusHighlights((prev) => prev.map((value, j) => j === idx ? result.homeBonus.highlight : value))
+        setAwayBonusHighlights((prev) => prev.map((value, j) => j === idx ? result.awayBonus.highlight : value))
+        setHomeEvents((prev) => prev.map((value, j) => j === idx ? result.homeEvents : value))
+        setAwayEvents((prev) => prev.map((value, j) => j === idx ? result.awayEvents : value))
+      }).catch(() => {
+        setEntryLoadError("Données existantes non chargées. Rechargez la page avant d’enregistrer.")
+      }).finally(() => setLoadingEntries((count) => Math.max(0, count - 1)))
     }
   }, [seasonId, matchdayNumber, homeSelections, awaySelections])
 
@@ -563,6 +654,8 @@ export function MatchEntryForm({ leagueOptions, leagueSlug }: MatchEntryFormProp
       if (numRows > b.length) return [...b, ...Array(numRows - b.length).fill(false)]
       return b.slice(0, numRows)
     })
+    setHomeEvents((events) => Array.from({ length: numRows }, (_, i) => events[i] ?? []))
+    setAwayEvents((events) => Array.from({ length: numRows }, (_, i) => events[i] ?? []))
   }, [numRows])
 
   const rowIndices = useMemo(() => Array.from({ length: numRows }, (_, i) => i), [numRows])
@@ -625,6 +718,17 @@ export function MatchEntryForm({ leagueOptions, leagueSlug }: MatchEntryFormProp
       ) : null}
 
       <div className="space-y-4">
+        {activeLeague && activeLeague.seasons.length > 1 ? (
+          <div className="space-y-2">
+            <Label htmlFor="admin_season">Saison</Label>
+            <select id="admin_season" value={seasonId} onChange={(e) => setSelectedSeasonId(e.target.value)}
+              className={`${selectClassName} max-w-sm`}>
+              {activeLeague.seasons.map((item) => (
+                <option key={item.id} value={item.id}>{item.name}{item.isCurrent ? " · courante" : " · archive"}</option>
+              ))}
+            </select>
+          </div>
+        ) : null}
         <div className="space-y-2">
           <Label htmlFor="matchday_number">Journée (numéro)</Label>
           <Input
@@ -634,7 +738,19 @@ export function MatchEntryForm({ leagueOptions, leagueSlug }: MatchEntryFormProp
             min={1}
             required
             value={matchdayNumber}
-            onChange={(e) => setMatchdayNumber(e.target.value)}
+            onChange={(e) => {
+              loadedKeys.current = []
+              setEntryLoadError("")
+              setMatchdayNumber(e.target.value)
+              setHomeBonusTypeSelections(Array(numRows).fill(""))
+              setAwayBonusTypeSelections(Array(numRows).fill(""))
+              setHomeMirrorOutcomes(Array(numRows).fill(""))
+              setAwayMirrorOutcomes(Array(numRows).fill(""))
+              setHomeBonusHighlights(Array(numRows).fill(false))
+              setAwayBonusHighlights(Array(numRows).fill(false))
+              setHomeEvents(emptyEventGrid(numRows))
+              setAwayEvents(emptyEventGrid(numRows))
+            }}
             className="max-w-[8rem]"
           />
           <p className="text-xs text-muted-foreground">
@@ -698,6 +814,15 @@ export function MatchEntryForm({ leagueOptions, leagueSlug }: MatchEntryFormProp
                         value={homeVal}
                         onChange={(e) => {
                           const v = e.target.value
+                          setEntryLoadError("")
+                          setHomeBonusTypeSelections((prev) => prev.map((value, j) => j === i ? "" : value))
+                          setHomeMirrorOutcomes((prev) => prev.map((value, j) => j === i ? "" : value))
+                          setHomeBonusHighlights((prev) => prev.map((value, j) => j === i ? false : value))
+                          setHomeEvents((prev) => prev.map((value, j) => j === i ? [] : value))
+                          setAwayBonusTypeSelections((prev) => prev.map((value, j) => j === i ? "" : value))
+                          setAwayMirrorOutcomes((prev) => prev.map((value, j) => j === i ? "" : value))
+                          setAwayBonusHighlights((prev) => prev.map((value, j) => j === i ? false : value))
+                          setAwayEvents((prev) => prev.map((value, j) => j === i ? [] : value))
                           setHomeSelections((prev) => {
                             const next = [...prev]
                             next[i] = v
@@ -776,6 +901,15 @@ export function MatchEntryForm({ leagueOptions, leagueSlug }: MatchEntryFormProp
                         value={awayVal}
                         onChange={(e) => {
                           const v = e.target.value
+                          setEntryLoadError("")
+                          setAwayBonusTypeSelections((prev) => prev.map((value, j) => j === i ? "" : value))
+                          setAwayMirrorOutcomes((prev) => prev.map((value, j) => j === i ? "" : value))
+                          setAwayBonusHighlights((prev) => prev.map((value, j) => j === i ? false : value))
+                          setAwayEvents((prev) => prev.map((value, j) => j === i ? [] : value))
+                          setHomeBonusTypeSelections((prev) => prev.map((value, j) => j === i ? "" : value))
+                          setHomeMirrorOutcomes((prev) => prev.map((value, j) => j === i ? "" : value))
+                          setHomeBonusHighlights((prev) => prev.map((value, j) => j === i ? false : value))
+                          setHomeEvents((prev) => prev.map((value, j) => j === i ? [] : value))
                           setAwaySelections((prev) => {
                             const next = [...prev]
                             next[i] = v
@@ -864,6 +998,10 @@ export function MatchEntryForm({ leagueOptions, leagueSlug }: MatchEntryFormProp
                           </label>
                         </>
                       ) : null}
+                      <EventsEditor side="home" rowIndex={i}
+                        teamLabel={teams.find((team) => team.id === homeVal)?.label ?? "Équipe A"}
+                        events={homeEvents[i] ?? []}
+                        onChange={(events) => setHomeEvents((prev) => prev.map((value, j) => j === i ? events : value))} />
                     </div>
 
                     <div className="flex flex-col gap-3">
@@ -931,6 +1069,10 @@ export function MatchEntryForm({ leagueOptions, leagueSlug }: MatchEntryFormProp
                           </label>
                         </>
                       ) : null}
+                      <EventsEditor side="away" rowIndex={i}
+                        teamLabel={teams.find((team) => team.id === awayVal)?.label ?? "Équipe B"}
+                        events={awayEvents[i] ?? []}
+                        onChange={(events) => setAwayEvents((prev) => prev.map((value, j) => j === i ? events : value))} />
                     </div>
                   </div>
                 </div>
@@ -945,27 +1087,25 @@ export function MatchEntryForm({ leagueOptions, leagueSlug }: MatchEntryFormProp
         </div>
       </div>
 
-      {state.message ? (
+      {state.message && !state.ok ? (
         <p
-          className={`text-sm ${state.ok ? "text-primary" : "text-destructive"}`}
-          role={state.ok ? "status" : "alert"}
+          className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+          role="alert"
         >
           {state.message}
         </p>
       ) : null}
+      {entryLoadError ? <p role="alert" className="rounded-lg border border-amber-500/40 bg-amber-500/5 px-3 py-2 text-sm text-amber-300">{entryLoadError}</p> : null}
 
       {state.ok && state.leagueSlug ? (
-        <p className="text-sm text-muted-foreground">
-          <Link
-            href={`/ligue/${state.leagueSlug}`}
-            className="font-medium text-primary underline-offset-4 hover:underline"
-          >
-            Ouvrir le tableau de bord de la ligue
-          </Link>
-        </p>
+        <SaveConfirmation
+          title="Résultats enregistrés"
+          description={`${activeLeague?.name ?? state.leagueSlug} · Journée ${state.matchdayNumber ?? matchdayNumber} : les résultats sont sauvegardés et le tableau de bord peut être consulté.`}
+          dashboardHref={`/ligue/${state.leagueSlug}`}
+        />
       ) : null}
 
-      <SubmitButton disabled={!canSubmit} />
+      <SubmitButton disabled={!canSubmit || loadingEntries > 0 || Boolean(entryLoadError)} />
     </form>
     <details className="rounded-xl border border-border bg-card/50 p-4 sm:p-5">
       <summary className="cursor-pointer text-base font-semibold text-foreground">Gazette de la journée</summary>
@@ -975,7 +1115,7 @@ export function MatchEntryForm({ leagueOptions, leagueSlug }: MatchEntryFormProp
           leagueSlug={leagueSlug}
           leagueName={activeLeague?.name ?? leagueSlug}
           seasonId={seasonId}
-          seasonName={activeLeague?.seasonName ?? "Saison courante"}
+          seasonName={seasonName}
           matchdayNumber={Number.isInteger(Number(matchdayNumber)) && Number(matchdayNumber) > 0 ? Number(matchdayNumber) : null}
           onSelectMatchday={setMatchdayNumber}
         />

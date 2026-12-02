@@ -5,6 +5,7 @@ import { DashboardStoryHero } from "@/components/dashboard/DashboardStoryHero"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { SaveConfirmation } from "./SaveConfirmation"
 import { getBrowserSupabase } from "@/lib/supabase/browser"
 import type { GazetteRecord } from "@/lib/gazettes"
 import { createGazetteImageUploadAction, getGazetteWorkspaceState, saveGazetteAction, useAutomaticHeadlineAction } from "./gazette-actions"
@@ -21,6 +22,7 @@ type Props = {
 }
 
 type EditorDraft = { headline: string; excerpt: string; feature: boolean }
+type Confirmation = { title: string; description: string; dashboardHref?: string }
 const emptyDraft: EditorDraft = { headline: "", excerpt: "", feature: true }
 
 export function GazetteEditor({
@@ -37,6 +39,7 @@ export function GazetteEditor({
   const [ready, setReady] = useState(false)
   const [pending, setPending] = useState(false)
   const [message, setMessage] = useState("")
+  const [confirmation, setConfirmation] = useState<Confirmation | null>(null)
 
   const contextKey = `${leagueSlug}:${seasonId}:${outside ? "outside" : matchdayNumber ?? "none"}`
   const storageKey = (id: string | null) => `gazzattak:gazette-draft:${contextKey}:${id ?? "new"}`
@@ -111,6 +114,8 @@ export function GazetteEditor({
   }, [image])
 
   function changeDraft(next: EditorDraft) {
+    setConfirmation(null)
+    setMessage("")
     setDraft(next)
     try { localStorage.setItem(storageKey(selectedIdRef.current), JSON.stringify(next)) } catch { /* stockage local indisponible */ }
   }
@@ -149,8 +154,18 @@ export function GazetteEditor({
         setSelectedId(selectedIdRef.current)
         setImage(null)
         await load()
+        setMessage("")
+        setConfirmation(intent === "draft"
+          ? { title: "Brouillon enregistré", description: `${leagueName} · ${outside ? "Hors journée" : `Journée ${matchdayNumber}`} : votre gazette est sauvegardée et pourra être reprise plus tard.` }
+          : {
+              title: draft.feature ? "Gazette publiée et mise à la Une" : "Gazette publiée",
+              description: `${leagueName} · ${outside ? "Hors journée" : `Journée ${matchdayNumber}`} : ${draft.feature ? "la nouvelle manchette est visible sur le tableau de bord." : "la gazette est enregistrée. Elle ne remplace pas la Une actuelle."}`,
+              dashboardHref: `/ligue/${leagueSlug}`,
+            })
+      } else {
+        setConfirmation(null)
+        setMessage(result.message)
       }
-      setMessage(result.message)
     } catch {
       setMessage("Enregistrement indisponible. Votre texte reste dans ce navigateur.")
     } finally {
@@ -162,8 +177,18 @@ export function GazetteEditor({
     setPending(true)
     try {
       const result = await useAutomaticHeadlineAction(leagueSlug, seasonId)
-      if (result.ok) await load()
-      setMessage(result.message)
+      if (result.ok) {
+        await load()
+        setMessage("")
+        setConfirmation({
+          title: "Une automatique rétablie",
+          description: `${leagueName} : la publication manuelle n’est plus en Une. Les gazettes restent dans l’historique.`,
+          dashboardHref: `/ligue/${leagueSlug}`,
+        })
+      } else {
+        setConfirmation(null)
+        setMessage(result.message)
+      }
     } catch {
       setMessage("Retour à la Une automatique indisponible. Réessayez dans un instant.")
     } finally {
@@ -177,6 +202,7 @@ export function GazetteEditor({
       return
     }
     selectedIdRef.current = record.id
+    setConfirmation(null)
     setSelectedId(record.id)
     restoreDraft(record, activeId)
     setImage(null)
@@ -241,7 +267,8 @@ export function GazetteEditor({
           <Button type="button" variant="ghost" disabled={pending} onClick={() => void showAutomatic()}>Revenir à la Une automatique</Button>
         ) : null}
       </div>
-      {message ? <p role={message.includes("impossible") || message.includes("refusée") ? "alert" : "status"} className="text-sm text-muted-foreground">{message}</p> : null}
+      {message ? <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{message}</p> : null}
+      {confirmation ? <SaveConfirmation {...confirmation} /> : null}
 
       {relevantHistory.length > 0 ? (
         <div className="space-y-2 border-t border-border pt-4">
