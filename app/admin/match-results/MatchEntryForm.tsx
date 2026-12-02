@@ -411,6 +411,8 @@ export function MatchEntryForm({ leagueOptions, leagueSlug }: MatchEntryFormProp
   const [awayEvents, setAwayEvents] = useState<EventDraft[][]>(() => emptyEventGrid(DEFAULT_ROWS))
   const [entryLoadError, setEntryLoadError] = useState("")
   const [loadingEntries, setLoadingEntries] = useState(0)
+  const [availableDraft, setAvailableDraft] = useState<AdminMatchDraftV1 | null>(null)
+  const [editingDraftKey, setEditingDraftKey] = useState("")
 
   const activeLeague = useMemo(
     () => leagueOptions.find((l) => l.slug === leagueSlug),
@@ -441,38 +443,7 @@ export function MatchEntryForm({ leagueOptions, leagueSlug }: MatchEntryFormProp
     setEntryLoadError("")
   }, [])
 
-  useEffect(() => {
-    const defaults = () => {
-      setMatchdayNumber("")
-      applyEmptyGrid(DEFAULT_ROWS)
-    }
-    if (!seasonId) {
-      defaults()
-      return
-    }
-    let parsed: unknown
-    try {
-      const raw = localStorage.getItem(draftStorageKey(leagueSlug, seasonId))
-      if (!raw) {
-        defaults()
-        return
-      }
-      parsed = JSON.parse(raw) as unknown
-    } catch {
-      defaults()
-      return
-    }
-    if (
-      !isAdminMatchDraftV1(parsed) ||
-      parsed.leagueSlug !== leagueSlug ||
-      parsed.seasonId !== seasonId ||
-      [...parsed.homeSelections, ...parsed.awaySelections].some(
-        (teamId) => teamId !== "" && !teams.some((team) => team.id === teamId)
-      )
-    ) {
-      defaults()
-      return
-    }
+  function restoreSavedDraft(parsed: AdminMatchDraftV1) {
     const n = Math.min(MAX_ROWS, Math.max(1, Math.floor(parsed.numRows)))
     setMatchdayNumber(parsed.matchdayNumber)
     setNumRows(n)
@@ -494,11 +465,43 @@ export function MatchEntryForm({ leagueOptions, leagueSlug }: MatchEntryFormProp
     setAwayBonusHighlights(restoredAwayHighlights)
     setHomeEvents(restoreEventGrid(parsed.homeEvents, n).map((events, i) => events.length ? events : restoreLegacyCoachingDraft(restoredHomeTypes[i], restoredHomeOutcomes[i], restoredHomeHighlights[i])))
     setAwayEvents(restoreEventGrid(parsed.awayEvents, n).map((events, i) => events.length ? events : restoreLegacyCoachingDraft(restoredAwayTypes[i], restoredAwayOutcomes[i], restoredAwayHighlights[i])))
+    setEditingDraftKey(draftStorageKey(leagueSlug, seasonId))
+    setAvailableDraft(null)
+  }
+
+  function beginNewDraft() {
+    setEditingDraftKey(draftStorageKey(leagueSlug, seasonId))
+    setAvailableDraft(null)
+  }
+
+  useEffect(() => {
+    setMatchdayNumber("")
+    applyEmptyGrid(DEFAULT_ROWS)
+    setEditingDraftKey("")
+    setAvailableDraft(null)
+    if (!seasonId) return
+    try {
+      const raw = localStorage.getItem(draftStorageKey(leagueSlug, seasonId))
+      if (!raw) return
+      const parsed: unknown = JSON.parse(raw)
+      if (
+        !isAdminMatchDraftV1(parsed) ||
+        parsed.leagueSlug !== leagueSlug ||
+        parsed.seasonId !== seasonId ||
+        [...parsed.homeSelections, ...parsed.awaySelections].some(
+          (teamId) => teamId !== "" && !teams.some((team) => team.id === teamId)
+        ) ||
+        parsed.homeSelections.some((teamId, i) => teamId !== "" && teamId === parsed.awaySelections[i])
+      ) return
+      setAvailableDraft(parsed)
+    } catch {
+      /* brouillon local indisponible */
+    }
   }, [leagueSlug, seasonId, applyEmptyGrid])
 
   const saveDraftTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   useEffect(() => {
-    if (!seasonId) return
+    if (!seasonId || editingDraftKey !== draftStorageKey(leagueSlug, seasonId)) return
     if (saveDraftTimerRef.current) clearTimeout(saveDraftTimerRef.current)
     saveDraftTimerRef.current = setTimeout(() => {
       try {
@@ -533,6 +536,7 @@ export function MatchEntryForm({ leagueOptions, leagueSlug }: MatchEntryFormProp
   }, [
     seasonId,
     leagueSlug,
+    editingDraftKey,
     matchdayNumber,
     numRows,
     homeSelections,
@@ -613,6 +617,8 @@ export function MatchEntryForm({ leagueOptions, leagueSlug }: MatchEntryFormProp
     } catch {
       /* ignore */
     }
+    setEditingDraftKey("")
+    setAvailableDraft(null)
     applyEmptyGrid(DEFAULT_ROWS)
   }, [state.ok, state.leagueSlug, leagueSlug, seasonId, applyEmptyGrid])
 
@@ -697,7 +703,9 @@ export function MatchEntryForm({ leagueOptions, leagueSlug }: MatchEntryFormProp
 
   return (
     <>
-    <form action={formAction} onSubmit={prepareSubmit} className="space-y-6 rounded-xl border border-border bg-card p-4 sm:p-6">
+    <form action={formAction} onSubmit={prepareSubmit}
+      onChangeCapture={beginNewDraft}
+      className="space-y-6 rounded-xl border border-border bg-card p-4 sm:p-6">
       <input type="hidden" name="leagueSlug" value={leagueSlug} />
       <input type="hidden" name="seasonId" value={seasonId} />
       <input type="hidden" name="row_count" value={numRows} />
@@ -721,6 +729,14 @@ export function MatchEntryForm({ leagueOptions, leagueSlug }: MatchEntryFormProp
       ) : null}
 
       <div className="space-y-4">
+        {availableDraft ? (
+          <div className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-muted/30 px-3 py-2 text-sm">
+            <span>Un brouillon local est disponible pour cette saison.</span>
+            <Button type="button" variant="outline" size="sm" onClick={() => restoreSavedDraft(availableDraft)}>
+              Reprendre le brouillon
+            </Button>
+          </div>
+        ) : null}
         {activeLeague && activeLeague.seasons.length > 1 ? (
           <div className="space-y-2">
             <Label htmlFor="admin_season">Saison</Label>
@@ -771,7 +787,10 @@ export function MatchEntryForm({ leagueOptions, leagueSlug }: MatchEntryFormProp
               size="sm"
               className="w-full sm:w-auto"
               disabled={numRows >= MAX_ROWS}
-              onClick={() => setNumRows((n) => Math.min(MAX_ROWS, n + 1))}
+              onClick={() => {
+                beginNewDraft()
+                setNumRows((n) => Math.min(MAX_ROWS, n + 1))
+              }}
             >
               <Plus className="mr-1.5 h-4 w-4" aria-hidden />
               Ajouter une ligne
