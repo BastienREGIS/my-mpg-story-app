@@ -87,7 +87,7 @@ export function AdminMatchWorkspace({
         </div>
       </section>
 
-      <MatchEntryForm leagueOptions={leagueOptions} leagueSlug={leagueSlug} />
+      <MatchEntryForm key={leagueSlug} leagueOptions={leagueOptions} leagueSlug={leagueSlug} />
 
       <details className="rounded-xl border border-border bg-card/50 p-4 sm:p-5">
         <summary className="cursor-pointer text-sm font-semibold text-foreground">Publication hors journée · mercato ou interview</summary>

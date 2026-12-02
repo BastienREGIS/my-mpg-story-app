@@ -465,7 +465,10 @@ export function MatchEntryForm({ leagueOptions, leagueSlug }: MatchEntryFormProp
     if (
       !isAdminMatchDraftV1(parsed) ||
       parsed.leagueSlug !== leagueSlug ||
-      parsed.seasonId !== seasonId
+      parsed.seasonId !== seasonId ||
+      [...parsed.homeSelections, ...parsed.awaySelections].some(
+        (teamId) => teamId !== "" && !teams.some((team) => team.id === teamId)
+      )
     ) {
       defaults()
       return
