@@ -1,8 +1,7 @@
 "use client"
 
 import { useEffect, useState, type FormEvent } from "react"
-import { checkAdminAccess } from "@/app/admin/match-results/access-actions"
-import { getBrowserSupabase } from "@/lib/supabase/browser"
+import { checkAdminAccess, requestAdminPasswordReset, signInAdmin } from "@/app/admin/match-results/access-actions"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -11,10 +10,10 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card"
 export function AccessGate({ children }: { children: React.ReactNode }) {
   const [authorized, setAuthorized] = useState(false)
   const [checking, setChecking] = useState(true)
-  const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
   const [error, setError] = useState("")
-  const [pending, setPending] = useState(false)
+  const [notice, setNotice] = useState("")
+  const [pending, setPending] = useState<"sign-in" | "reset" | null>(null)
 
   useEffect(() => {
     let active = true
@@ -28,26 +27,40 @@ export function AccessGate({ children }: { children: React.ReactNode }) {
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
     if (pending) return
-    setPending(true)
+    setPending("sign-in")
     setError("")
+    setNotice("")
     try {
-      const supabase = getBrowserSupabase()
-      const { error: signInError } = await supabase.auth.signInWithPassword({ email, password })
+      const signInError = await signInAdmin(password)
       setPassword("")
       if (signInError) {
-        setError("Connexion refusée. Vérifiez votre adresse et votre mot de passe.")
+        setError(signInError)
         return
       }
-      if (await checkAdminAccess()) {
-        setAuthorized(true)
-      } else {
-        await supabase.auth.signOut()
-        setError("Ce compte n’est pas autorisé à administrer La Gazzattak.")
-      }
+      setAuthorized(true)
     } catch {
       setError("Connexion indisponible. Réessayez dans un instant.")
     } finally {
-      setPending(false)
+      setPending(null)
+    }
+  }
+
+  async function handleReset() {
+    if (pending) return
+    setPending("reset")
+    setError("")
+    setNotice("")
+    try {
+      const resetError = await requestAdminPasswordReset()
+      if (resetError) {
+        setError(resetError)
+        return
+      }
+      setNotice("Un lien a été envoyé à l’adresse du compte administrateur. Ouvrez-le dans ce même navigateur.")
+    } catch {
+      setError("Impossible d’envoyer le lien. Réessayez dans un instant.")
+    } finally {
+      setPending(null)
     }
   }
 
@@ -59,21 +72,21 @@ export function AccessGate({ children }: { children: React.ReactNode }) {
       <Card className="w-full max-w-sm">
         <CardHeader className="space-y-1 pb-4">
           <p className="text-lg font-semibold text-foreground">Administration</p>
-          <p className="text-sm text-muted-foreground">Une connexion pour les résultats et les gazettes.</p>
+          <p className="text-sm text-muted-foreground">Saisissez votre mot de passe pour accéder aux résultats et aux gazettes.</p>
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="admin-email">Adresse e-mail</Label>
-              <Input id="admin-email" type="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} required />
-            </div>
             <div className="space-y-2">
               <Label htmlFor="admin-password">Mot de passe</Label>
               <Input id="admin-password" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required />
             </div>
             {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-            <Button type="submit" className="w-full" disabled={pending}>
-              {pending ? "Connexion…" : "Se connecter"}
+            {notice ? <p role="status" className="text-sm text-muted-foreground">{notice}</p> : null}
+            <Button type="submit" className="w-full" disabled={pending !== null}>
+              {pending === "sign-in" ? "Connexion…" : "Se connecter"}
+            </Button>
+            <Button type="button" variant="link" className="w-full" onClick={handleReset} disabled={pending !== null}>
+              {pending === "reset" ? "Envoi du lien…" : "Mot de passe oublié ?"}
             </Button>
           </form>
         </CardContent>

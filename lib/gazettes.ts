@@ -20,11 +20,15 @@ export type GazetteRecord = {
   updated_at: string
 }
 
-export async function getGazetteAdminId(): Promise<string | null> {
-  const allowed = (process.env.ADMIN_GAZETTE_USER_IDS ?? "")
+export function getGazetteAdminIds(): string[] {
+  return (process.env.ADMIN_GAZETTE_USER_IDS ?? "")
     .split(",")
     .map((id) => id.trim().toLowerCase())
     .filter(Boolean)
+}
+
+export async function getGazetteAdminId(): Promise<string | null> {
+  const allowed = getGazetteAdminIds()
   if (allowed.length === 0) return null
   const supabase = await createClient()
   const { data, error } = await supabase.auth.getUser()
